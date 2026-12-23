@@ -1,0 +1,7 @@
+.local/
+node_modules/
+dist/
+.study/
+.env*
+.DS_Store
+*.log
