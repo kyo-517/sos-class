@@ -1,3 +1,6 @@
+import { batch, media, frameDir } from "./batch.js";
+import { available as speech, transcribe } from "./speech.js";
+import { promisify } from "node:util";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -41,6 +44,7 @@ async function index(s) {
   running.set(s.id, task);
   return task;
 }
+const archive = (s) => path.join(home, "replays", s.id);
 async function scan(s) {
   const docs = s.id === "demo" ? demo().docs : [],
     errors = [];
@@ -75,9 +79,11 @@ async function scan(s) {
           });
         }
         const course =
-          path.relative(s.root, file).split(path.sep).length === 1
-            ? s.name
-            : path.relative(s.root, file).split(path.sep)[0];
+          root === archive(s)
+            ? "课堂回放"
+            : path.relative(s.root, file).split(path.sep).length === 1
+              ? s.name
+              : path.relative(s.root, file).split(path.sep)[0];
         docs.push({ ...cache.get(key), id: hash(s.id + file), course });
       } catch (e) {
         errors.push(f.name + " · " + e.message);
@@ -85,6 +91,52 @@ async function scan(s) {
     }
   }
   await walk(s.root);
+  if (fs.existsSync(archive(s))) {
+    await walk(archive(s));
+    for (const name of fs
+      .readdirSync(archive(s))
+      .filter((n) => n.endsWith(".lesson.json"))) {
+      const file = path.join(archive(s), name);
+      try {
+        const stat = fs.statSync(file);
+        if (!cache.has(file)) {
+          const info = read(file, null);
+          const pages = info.chapters.map((c) => ({
+            title: c.title,
+            stamp: c.start,
+            endStamp: c.stop,
+            sourceKey: c.ref,
+            image: c.image,
+            text: [
+              c.title,
+              c.start + " – " + c.stop,
+              c.source,
+              c.pageLabel,
+              c.note,
+              c.transcript,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            formula: [],
+            question: "如何解释「" + c.title + "」？",
+            answer: c.note || c.transcript?.slice(0, 300) || c.pageLabel,
+          }));
+          cache.set(file, {
+            name: info.title,
+            course: "课堂回放",
+            ext: "lesson",
+            id: hash(s.id + file),
+            created: stat.mtimeMs,
+            pages,
+            base: name.slice(0, -12),
+          });
+        }
+        docs.push(cache.get(file));
+      } catch (e) {
+        errors.push("回放索引读取失败 " + name);
+      }
+    }
+  }
   if (s.id !== "demo")
     docs.sort((a, b) =>
       a.name.localeCompare(b.name, "zh-CN", { numeric: true }),
@@ -110,6 +162,7 @@ const types = {
   ".mjs": "text/javascript",
   ".svg": "image/svg+xml",
   ".pdf": "application/pdf",
+  ".jpg": "image/jpeg",
   ".bcmap": "application/octet-stream",
   ".wasm": "application/wasm",
 };
@@ -159,6 +212,21 @@ http
       };
       if (req.method === "POST" && req.headers["x-study"] !== "1")
         throw Error("请求无效");
+      const space = spaces.find((x) => x.id === query.get("space"));
+      if (space && route === "/api/batch" && req.method === "POST") {
+        if (!speech || !fs.existsSync(media)) throw Error("未启用本地整节转写");
+        return await batch(req, res, url, home, space.id);
+      }
+      if (
+        space &&
+        route === "/api/frame" &&
+        /^[a-f0-9-]{36}$/.test(query.get("id"))
+      ) {
+        return send(
+          res,
+          path.join(frameDir(home, space.id), query.get("id") + ".jpg"),
+        );
+      }
       let length = 0,
         chunks = [];
       for await (const chunk of req) {
@@ -191,10 +259,70 @@ http
           spaces.push({ id, name, root });
           save(registry, spaces);
         }
-        return json({ spaces, model, vision: fs.existsSync(vision) });
+        return json({
+          spaces,
+          model,
+          osCourse: process.env.OS_COURSE_URL || "",
+          speech,
+          batch: speech && fs.existsSync(media),
+          timetable: fs.existsSync(".local/timetable"),
+          vision: fs.existsSync(vision),
+        });
       }
       const s = spaces.find((x) => x.id === query.get("space"));
       if (!s) throw Error("找不到工作区");
+      if (route === "/api/speech" && post) return json(await transcribe(bytes));
+      if (route === "/api/timetable" && post) {
+        const { stdout } = await promisify(execFile)(
+          path.resolve(".local/timetable"),
+          [],
+          { timeout: 12000 },
+        );
+        return json(JSON.parse(stdout));
+      }
+      if (route === "/api/lesson" && !post) {
+        const base = query.get("base") || "";
+        if (!/^[\p{L}\p{N}()（） _-]+-\d{13}$/u.test(base))
+          throw Error("无效的课程编号");
+        return json(read(path.join(archive(s), base + ".lesson.json"), {}));
+      }
+      if (route === "/api/replay" && post) {
+        const title = String(body.title || "")
+          .replace(/[^\p{L}\p{N}()（） _-]/gu, "")
+          .trim()
+          .slice(0, 55);
+        const hasText =
+          body.vtt?.startsWith("WEBVTT") && body.vtt.includes("-->");
+        const indexed =
+          Array.isArray(body.chapters) && body.chapters.length > 0;
+        if (!title || (!hasText && !indexed))
+          throw Error("请检查标题和课程内容");
+        dir(archive(s));
+        const base = title + "-" + Date.now();
+        const file = path.join(archive(s), base);
+        const written = [];
+        function put(ext, data) {
+          fs.writeFileSync(file + ext, data, { mode: 0o600, flag: "wx" });
+          written.push(file + ext);
+        }
+        try {
+          if (hasText) put(".vtt", body.vtt);
+          if (body.summary?.trim()) put("-总结.md", body.summary);
+          if (indexed)
+            put(
+              ".lesson.json",
+              JSON.stringify({
+                title,
+                chapters: body.chapters,
+                details: body.details,
+              }),
+            );
+        } catch (e) {
+          written.forEach((p) => fs.unlinkSync(p));
+          throw e;
+        }
+        return json({ name: base });
+      }
       if (route === "/api/state") {
         if (post) save(db(s), body);
         return json(post ? {} : read(db(s), {}));

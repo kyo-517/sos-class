@@ -5,6 +5,9 @@ export type Page = {
   question: string;
   formula: string[];
   stamp?: string;
+  endStamp?: string;
+  sourceKey?: string;
+  image?: string;
 };
 export type Doc = {
   id: string;
@@ -13,6 +16,7 @@ export type Doc = {
   ext: string;
   pages: Page[];
   created?: number;
+  base?: string;
 };
 export type Space = { id: string; name: string; root: string };
 export type Stroke = { color: string; width: number; points: number[][] };
@@ -111,13 +115,17 @@ export function linked(all: Item[], x: Item, links: string[][]) {
       (y) =>
         x !== y &&
         x.key !== y.key &&
-        (links.some((l) => l.includes(x.key) && l.includes(y.key)) ||
+        (x.sourceKey === y.key ||
+          y.sourceKey === x.key ||
+          links.some((l) => l.includes(x.key) && l.includes(y.key)) ||
           (x.d.id === y.d.id && Math.abs(x.i - y.i) === 1) ||
           (x.title.length >= 2 && y.text.includes(x.title)) ||
           (y.title.length >= 2 && x.text.includes(y.title))),
     )
     .sort((a, b) => {
       const priority = (t: Item) =>
+        x.sourceKey === t.key ||
+        t.sourceKey === x.key ||
         links.some((l) => l.includes(x.key) && l.includes(t.key))
           ? 0
           : t.d === x.d

@@ -94,6 +94,10 @@ function useApp() {
   const [config, setConfig] = useState<{
     spaces: Space[];
     vision: boolean;
+    osCourse?: string;
+    speech?: boolean;
+    batch?: boolean;
+    timetable?: boolean;
     model: string;
   }>({ spaces: [], vision: false, model: "" });
   const [id, setId] = useState(() => {
@@ -107,7 +111,7 @@ function useApp() {
   const [state, setState] = useState<State>(empty),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
-  const [view, setView] = useState(0),
+  const [view, setView] = useState(location.hash === "#replay" ? 5 : 0),
     [modal, setModal] = useState(""),
     [course, setCourse] = useState(""),
     [menu, setMenu] = useState(false);
@@ -828,6 +832,11 @@ function SettingsView() {
         MODEL_KEY，重启服务后生效。启用模型并发送时会将相关资料和近期对话发给配置的服务。
       </p>
       <h3>课堂回放</h3>
+      <p>
+        {a.config.speech
+          ? "已启用本地语音转写"
+          : "语音模型未安装，可导入已有字幕"}
+      </p>
       <p>
         {a.config.vision
           ? "已启用 macOS Vision 文字识别"

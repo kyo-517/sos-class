@@ -218,6 +218,13 @@ export function Reader() {
               <article>
                 <small>{x.stamp || d.course}</small>
                 <h1>{x.title}</h1>
+                {x.image && (
+                  <img
+                    style={{ width: "100%" }}
+                    src={"/api/frame?space=" + a.id + "&id=" + x.image}
+                    alt="章节画面"
+                  />
+                )}
                 {x.text.startsWith(x.title + "\n")
                   ? x.text.slice(x.title.length + 1)
                   : x.text || "未读取到文字，请将图片课件导出为 PDF。"}

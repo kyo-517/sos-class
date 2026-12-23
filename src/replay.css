@@ -1,0 +1,248 @@
+.replay {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.replay .panel {
+  padding: 23px;
+}
+.replay .archive {
+  grid-column: 1/-1;
+}
+.replay p,
+.replay small {
+  font-size: 13px;
+  line-height: 1.75;
+}
+.replay .localBadge {
+  color: #15826b;
+  background: #eaf9f3;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.localBadge:before {
+  content: "";
+  background: #27b791;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+.replay .portals {
+  margin: 18px 0 12px;
+  gap: 7px;
+}
+.replay .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  text-decoration: none;
+  color: inherit;
+  padding: 0 11px;
+  gap: 5px;
+}
+.replay .soft {
+  color: var(--blue);
+}
+.replay .primary {
+  color: white;
+}
+.replay .inputs {
+  margin: 20px 0 12px;
+}
+.replay .inputs label {
+  flex: 1;
+  min-width: 144px;
+  font-size: 13px;
+  color: #58657a;
+}
+.replay .inputs input {
+  height: 40px;
+  color: #253047;
+}
+.replay .methods {
+  padding: 5px;
+  background: #f6f7fc;
+  border-radius: 12px;
+  gap: 3px;
+}
+.replay .methods button,
+.replay .methods label {
+  padding: 10px 4px;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.replay .methods svg {
+  width: 17px;
+  height: 17px;
+}
+.replay .methods .active {
+  background: white;
+  border-radius: 9px;
+  box-shadow: 0 2px 6px #1b2b5a13;
+}
+.replay .preview {
+  position: relative;
+  margin-top: 18px;
+}
+.preview video {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+}
+.preview > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  outline: 2px solid var(--blue);
+}
+.replay input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.replay label.row {
+  gap: 6px;
+  font-size: 13px;
+}
+.replay select {
+  max-width: 145px;
+  font-size: 13px;
+}
+.replay .stop {
+  background: #fff1f0;
+  color: #c54b3d;
+}
+.replay .status {
+  margin-top: 15px;
+  background: #eff2ff;
+  color: #4855bc;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.replay .tip {
+  font-size: 12px;
+  margin-top: 16px;
+}
+.replay .tabs {
+  margin: 18px 0 14px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.replay .summary {
+  font-size: 14px;
+  min-height: 320px;
+  line-height: 1.85;
+}
+.replay .cueList {
+  max-height: 405px;
+  overflow: auto;
+}
+.replay .cue {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.replay time {
+  color: var(--blue);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.replay .actions {
+  margin-top: 13px;
+  gap: 8px;
+}
+.emptyReplay {
+  padding: 65px 10%;
+  text-align: center;
+  color: #7883ee;
+  background: #f8f9ff;
+  border-radius: 14px;
+}
+@media (max-width: 1130px) {
+  .replay {
+    grid-template-columns: 100%;
+  }
+  .replay .panel {
+    padding: 18px;
+  }
+}
+@media (max-width: 500px) {
+  .replay .methods button,
+  .replay .methods label {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 14px;
+  }
+}
+.fast {
+  padding: 14px 16px;
+  background: #f3f5ff;
+  border-radius: 12px;
+  margin: 0 0 16px;
+  display: grid;
+  gap: 6px;
+}
+.fast label {
+  color: #414edc;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.replay .tabs {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.replay .tabs button {
+  padding: 9px 11px;
+}
+.chapterList {
+  max-height: 510px;
+  overflow: auto;
+}
+.chapterList article {
+  padding: 12px 8px 14px 14px;
+  border-left: 2px solid #dce1ff;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+  background: #fafbff;
+}
+.chapterList article h3 {
+  margin: 4px 0 8px;
+  font-size: 16px;
+}
+.chapterList article p {
+  margin: 6px 0;
+  color: #56617b;
+}
+.chapterList article img {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+}
+.chapterList summary {
+  margin: 5px 0;
+  font-size: 12px;
+}
+.chapterList select {
+  max-width: 100%;
+}
