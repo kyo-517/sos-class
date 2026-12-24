@@ -1,0 +1,86 @@
+.sharing {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sharing small {
+  display: block;
+  color: #626c81;
+  line-height: 1.6;
+}
+.sharing input {
+  margin-bottom: 0;
+}
+.sharing input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  margin: 1px 8px 0 0;
+  vertical-align: top;
+  flex: none;
+}
+.shareTabs,
+.shareOptions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: #f2f4f8;
+  padding: 4px;
+  border-radius: 12px;
+}
+.shareTabs button,
+.shareOptions label {
+  padding: 10px;
+  text-align: center;
+  cursor: pointer;
+}
+.shareTabs [aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #26395e18;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.sharing button.btn {
+  justify-content: center;
+}
+.sharing button:disabled {
+  opacity: 0.55;
+}
+.sharing summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.packList {
+  max-height: 33vh;
+  overflow: auto;
+  line-height: 1.55;
+}
+.packList > label,
+.packList > div {
+  display: flex;
+  align-items: baseline;
+  padding: 12px 4px;
+  border-bottom: 1px solid #e5e9f0;
+}
+.shareOptions label {
+  text-align: left;
+  font-size: 13px;
+}
+.shareOpen {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  color: #4f6076;
+}
+.sharing details details,
+.sharing details small {
+  margin: 12px 0;
+}
+.sharing details summary {
+  padding: 5px 0;
+}

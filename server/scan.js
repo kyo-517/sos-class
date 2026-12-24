@@ -1,0 +1,56 @@
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { concept } from "./agent.js";
+
+export function applyText(doc, { index, text }) {
+  if (!doc.pages[index] || typeof text !== "string") return;
+  const original = doc.pages[index];
+  const page = text ? concept(text, original.title) : original;
+  doc.pages[index] = { ...original, ...page, ocrDone: true };
+}
+export function restore(doc, file) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (line)
+      try {
+        applyText(doc, JSON.parse(line));
+      } catch {
+        /* retry interrupted records */
+      }
+  }
+}
+let queue = Promise.resolve();
+export function recognize(doc, file) {
+  if (doc.scanning) return;
+  const ids = doc.pages.flatMap((p, i) =>
+    !p.ocrDone && !p.text.trim() ? [String(i)] : [],
+  );
+  if (!ids.length) return;
+  doc.scanning = true;
+  doc.scanError = "";
+  queue = queue.then(async () => {
+    const proc = spawn(".local/book", [doc.file, ...ids], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const exit = new Promise((resolve) => {
+      proc.once("error", () => resolve(-1));
+      proc.once("close", resolve);
+    });
+    try {
+      fs.appendFileSync(file, "\n", { mode: 0o600 });
+      for await (const line of createInterface({ input: proc.stdout })) {
+        const item = JSON.parse(line);
+        fs.appendFileSync(file, line + "\n");
+        applyText(doc, item);
+      }
+      if ((await exit) !== 0 || ids.some((i) => !doc.pages[i].ocrDone))
+        throw Error();
+    } catch {
+      proc.kill();
+      doc.scanError = "部分页面识别失败，请重试";
+    } finally {
+      doc.scanning = false;
+    }
+  });
+}

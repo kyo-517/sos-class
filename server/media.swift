@@ -79,30 +79,66 @@ if CommandLine.arguments[2] == "audio" {
   generator.maximumSize = CGSize(width: 1280, height: 900)
   generator.requestedTimeToleranceBefore = .zero
   generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+  let stable = CommandLine.arguments[2] == "stable"
+  // The director may cut to the lecturer while the same slide stays up.
+  struct Candidate {
+    var pixels: [UInt8]
+    var first: Int
+    var seen: Int
+    var last: Int
+    var emitted: Bool
+    var full: Bool
+  }
+  var candidates = [Candidate]()
   var previous = [UInt8]()
   var last = ""
   var count = 0
-  for time in stride(from: 0, to: total, by: 6000) {
+  for time in stride(from: 0, to: total, by: stable ? 15000 : 6000) {
     autoreleasepool {
       var actual = CMTime.zero
       guard
-        let frame = try? generator.copyCGImage(
+        let sourceFrame = try? generator.copyCGImage(
           at: CMTime(value: Int64(time), timescale: 1000), actualTime: &actual)
       else { return }
-      var pixels = [UInt8](repeating: 0, count: 96 * 54)
-      pixels.withUnsafeMutableBytes { ptr in
-        let context = CGContext(
-          data: ptr.baseAddress, width: 96, height: 54, bitsPerComponent: 8, bytesPerRow: 96,
-          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
-        context?.interpolationQuality = .medium
-        context?.draw(frame, in: CGRect(x: 0, y: 0, width: 96, height: 54))
+      func sample(_ frame: CGImage) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: 96 * 54)
+        pixels.withUnsafeMutableBytes { ptr in
+          let context = CGContext(data: ptr.baseAddress, width: 96, height: 54, bitsPerComponent: 8, bytesPerRow: 96,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+          context?.interpolationQuality = .medium
+          context?.draw(frame, in: CGRect(x: 0, y: 0, width: 96, height: 54))
+        }
+        return pixels
       }
-      if !previous.isEmpty {
-        var difference = 0
-        for i in 0..<(96 * 46) { difference += abs(Int(pixels[i]) - Int(previous[i])) }
-        if difference < 96 * 46 * 5 { return }
+      func diff(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        var delta = 0
+        for i in 0..<(96 * 46) { delta += abs(Int(a[i]) - Int(b[i])) }
+        return delta
       }
-      previous = pixels
+      var frame = sourceFrame
+      var pixels = sample(frame)
+      var since = time
+      if stable {
+        let full = pixels.filter { $0 > 176 }.count > 96 * 54 * 2 / 3
+        if !full {
+          frame = sourceFrame.cropping(to: CGRect(x: 0, y: 0, width: sourceFrame.width, height: sourceFrame.height / 2)) ?? sourceFrame
+          pixels = sample(frame)
+        }
+        candidates.removeAll { time - $0.last > 90000 }
+        guard let i = candidates.firstIndex(where: { $0.full == full && diff(pixels,$0.pixels) < 96 * 46 * (full ? 10 : 5) }) else {
+          candidates.append(Candidate(pixels:pixels,first:time,seen:1,last:time,emitted:false,full:full))
+          return
+        }
+        candidates[i].last = time
+        candidates[i].seen += 1
+        since = candidates[i].first
+        guard !candidates[i].emitted && candidates[i].seen >= 4 && time - since >= 120000 else { return }
+        candidates[i].emitted = true
+        if !full && candidates.contains(where: { $0.full && $0.emitted && time - $0.last < 60000 }) { return }
+      } else {
+        if !previous.isEmpty && diff(pixels,previous) < 96 * 46 * 5 { return }
+        previous = pixels
+      }
       let request = VNRecognizeTextRequest()
       request.recognitionLanguages = ["zh-Hans", "en-US"]
       request.recognitionLevel = .accurate
@@ -113,7 +149,7 @@ if CommandLine.arguments[2] == "audio" {
       last = text
       let image = NSBitmapImageRep(cgImage: frame)
       var data: [String: Any] = [
-        "time": Int(actual.seconds * 1000), "total": total, "text": String(text.prefix(450)),
+        "time": stable ? since : Int(actual.seconds * 1000), "total": total, "text": String(text.prefix(450)),
       ]
       if count < 180,
         let jpg = image.representation(using: .jpeg, properties: [.compressionFactor: 0.55]),

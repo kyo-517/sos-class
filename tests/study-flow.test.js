@@ -1,0 +1,168 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { once } from "node:events";
+import { addStudyData, studioAsset, studioDir } from "../server/studio.js";
+import { empty, items, rank, linked, plan, review } from "../src/core.ts";
+import {
+  goalItems,
+  localResult,
+  outlinePrompt,
+  readTargets,
+} from "../src/exam.ts";
+import { excerpt } from "../src/retrieve.ts";
+
+function doc(id, name, ext, text) {
+  return {
+    id,
+    name,
+    ext,
+    course: "Test",
+    pages: text.map((t) => ({
+      title: t.slice(0, 30),
+      text: t,
+      answer: t,
+      question: "问",
+      formula: [],
+    })),
+  };
+}
+test("chapter scope questions use only scope and normalize numerals", () => {
+  const docs = [
+    doc("s", "考试范围", "txt", ["•第一章考。•第八章只在补考范围。"]),
+    doc("b", "教材", "pdf", ["第八章习题"]),
+  ];
+  const all = items(docs, empty);
+  for (const q of ["第八章考吗", "第8章考吗"]) {
+    const { refs, prompt } = goalItems(all, empty, q, all[1]);
+    assert.deepEqual(
+      refs.map((x) => x.key),
+      ["s:0"],
+    );
+    assert.ok(!prompt.includes("第八章习题"));
+    const local = localResult(refs, q, empty);
+    assert.match(local, /第八章只在补考范围/);
+    assert.doesNotMatch(local.split("\n").at(-1), /第一章/);
+  }
+});
+test("course retrieval follows links, excludes read-only, and takes excerpts at the match", () => {
+  const docs = [
+    doc("c", "课件", "pdf", ["第二章缓存"]),
+    doc("l", "课堂", "lesson", ["读取缓存"]),
+    doc("other", "附录", "md", ["私有 Get_Blk"]),
+    doc("r", "往年题", "pdf", ["试卷第1题", "试卷第2题"]),
+  ];
+  const state = {
+    ...empty,
+    links: [["c:0", "l:0"]],
+    exam: { roles: { other: "仅阅读" }, omit: { r: [[0, 0]] } },
+  };
+  const all = items(docs, state);
+  const { refs, prompt } = goalItems(all, state, "本页涉及哪些往年题", all[0]);
+  assert.deepEqual(
+    refs.slice(0, 2).map((x) => x.key),
+    ["c:0", "l:0"],
+  );
+  assert.ok(refs.some((x) => x.key === "r:1"));
+  assert.ok(!prompt.includes("私有") && !prompt.includes("试卷第1题"));
+  assert.equal(rank(all, "getblk")[0].key, "other:0");
+  assert.match(
+    excerpt("无关".repeat(1300) + "GetBlk 函数", "GetBlk", 80),
+    /GetBlk/,
+  );
+  const list = outlinePrompt(all, state);
+  assert.ok(
+    !list.prompt.includes("私有") && !list.prompt.includes("试卷第1题"),
+  );
+  assert.throws(() =>
+    readTargets('[{"title":"标题","detail":"练习","ref":999}]', list.refs),
+  );
+});
+test("time-aligned deck pages connect to the correct recording, quiz and review queue", () => {
+  const files = [
+    doc("p", "S07", "pdf", ["课件第1页", "课件第2页"]),
+    {
+      ...doc("rec", "课堂", "lesson", ["课堂第一段", "课堂第二段"]),
+      base: "audio",
+    },
+  ];
+  Object.assign(files[1].pages[0], { stamp: "00:00:00", endStamp: "00:01:00" });
+  Object.assign(files[1].pages[1], { stamp: "00:01:00", endStamp: "00:02:00" });
+  addStudyData(files, {
+    title: "OS",
+    lessons: [
+      {
+        n: 107,
+        num: 7,
+        base: "audio",
+        total: 120000,
+        slides: [
+          [61000, "img", 2],
+          [61500, "img2", 2],
+          [125000, "late", 1],
+        ],
+        sections: [[30000, 0, "", [], 1]],
+      },
+    ],
+    cards: [{ ...files[0].pages[0], track: 107, atMs: 30000 }],
+  });
+  const all = items(files, empty);
+  assert.deepEqual(all[1].moments, [
+    { time: 61000, track: 107, kind: "slide" },
+  ]);
+  assert.equal(all[0].moments[0].kind, "section");
+  assert.equal(linked(all, all[1], [])[0].key, "rec:1");
+  assert.equal(linked(all, all[3], [])[0].key, "p:1");
+  assert.equal(plan(all, empty, Date.now())[0].key, "studio-quiz:0");
+  const state = {
+    ...empty,
+    marks: { "studio-quiz:0": review({}, false, Date.now() - 610000) },
+  };
+  assert.equal(
+    plan(items(files, state), state, Date.now())[0].key,
+    "studio-quiz:0",
+  );
+});
+test("media seeks support suffix and bounded ranges and reject invalid input", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sos-media-"));
+  fs.writeFileSync(path.join(dir, "01.m4a"), "abcdefgh");
+  const server = http.createServer((req, res) =>
+    studioAsset(req, res, dir, "01.m4a"),
+  );
+  t.after(() => {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port;
+  for (const [range, status, text] of [
+    ["bytes=1-3", 206, "bcd"],
+    ["bytes=-2", 206, "gh"],
+    ["bytes=8-", 416, ""],
+    ["bytes=0-1,4-5", 416, ""],
+  ]) {
+    const response = await fetch(url, { headers: { range } });
+    assert.equal(response.status, status);
+    assert.equal(await response.text(), text);
+  }
+  assert.equal(
+    (await fetch(url, { method: "HEAD" })).headers.get("content-length"),
+    "8",
+  );
+  assert.throws(() => studioDir(dir, "../x"));
+  assert.throws(() => studioAsset({}, {}, dir, "../01.m4a"));
+});
+test("imported captions are suggested only with a strong match", () => {
+  const files = [
+    doc("a", "教材", "md", ["进程调度算法", "浮点运算"]),
+    doc("sub", "字幕", "vtt", ["本次介绍进程调度算法"]),
+  ];
+  files[1].pages[0].stamp = "00:05:21.000";
+  const all = items(files, empty);
+  assert.ok(goalItems(all, empty, "这页", all[0]).refs.includes(all[2]));
+  assert.ok(!goalItems(all, empty, "这页", all[1]).refs.includes(all[2]));
+});

@@ -1,0 +1,541 @@
+:root {
+  --blue: #3859d9;
+  --line: #e6eaf1;
+  --light: #ebf0ff;
+}
+body {
+  background: #f7f8fb;
+  color: #19233a;
+}
+body button:focus-visible,
+summary:focus-visible,
+.drop:focus-within {
+  outline: 3px solid #799cf6;
+  outline-offset: 2px;
+}
+body aside {
+  background: #fff;
+}
+aside .brand {
+  height: 89px;
+  color: #172447;
+}
+aside .courses {
+  margin: 19px 0 12px;
+  padding: 19px 0 0;
+}
+aside .courses small {
+  color: #66728b;
+}
+aside .courses > button {
+  height: 41px;
+}
+aside .toolsNav {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+aside .toolsNav button,
+aside footer > button {
+  font-size: 13px;
+}
+body header {
+  height: 68px;
+  background: #ffffffeb;
+  backdrop-filter: blur(18px);
+}
+header button.btn {
+  box-shadow: none;
+  min-height: 40px;
+  border-radius: 11px;
+}
+header .btn.ai {
+  color: #3453c7;
+  border: 0;
+  background: #edf2ff;
+  order: 1;
+}
+header button.search {
+  color: #68758d;
+}
+body main:has(.dayView) {
+  max-width: 1060px;
+  padding-top: 34px;
+  width: 89%;
+}
+.dayView {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.dayTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dayTitle h1 {
+  font-weight: 680;
+  font-size: 30px;
+  margin: 0;
+  letter-spacing: -0.6px;
+}
+.dayTitle > button {
+  color: #49597a;
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 40px;
+}
+.dayTitle > button:hover {
+  color: var(--blue);
+}
+.dayHero.hero {
+  min-height: 235px;
+  border-radius: 22px;
+  isolation: isolate;
+  padding: 32px 36px;
+}
+.dayHero .scene {
+  width: 62%;
+  max-width: none;
+}
+.dayHero .heroText {
+  width: 63%;
+  max-width: 100%;
+}
+.dayHero .eyebrow {
+  color: #405eb4;
+}
+.dayHero h2 {
+  font-size: clamp(23px, 3.2cqw, 32px);
+  margin: 10px 0 4px;
+}
+.dayHero .chooseTitle {
+  gap: 11px;
+}
+.dayHint {
+  font-size: 14px;
+  line-height: 1.68;
+  color: #495c80;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0 0 23px;
+}
+.dayHero .btn {
+  height: 44px;
+  padding: 0 21px;
+  border-radius: 12px;
+}
+.dayHero .soft {
+  background: #ffffffa6;
+  color: #2e4cb4;
+}
+.dayColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+.dayCard,
+.dayView > .intake {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 22px 26px 13px;
+  border-radius: 19px;
+  box-shadow: 0 2px 8px #1d335004;
+}
+.dayCard > .row:first-child {
+  margin-bottom: 10px;
+  min-height: 32px;
+}
+.dayCard h2 {
+  letter-spacing: -0.35px;
+}
+.dayCard .task {
+  gap: 10px;
+}
+.dayCard .taskLink {
+  min-width: 0;
+}
+.dayCard .taskLink b {
+  font-size: 15px;
+}
+.dayCard .more {
+  white-space: nowrap;
+  min-height: 34px;
+}
+.dayCard .expand {
+  margin: 2px 0 7px;
+}
+.dayAction {
+  display: flex;
+  justify-content: start;
+  gap: 14px;
+  padding: 13px 1px;
+  min-height: 64px;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid #eef0f6;
+}
+.dayAction:hover span b {
+  color: var(--blue);
+}
+.dayAction span {
+  flex: 1;
+  min-width: 0;
+}
+.dayAction span > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+  overflow: hidden;
+}
+.dayAction span b {
+  font-size: 15px;
+}
+.dayAction span small {
+  margin-top: 3px;
+}
+.dayAction > svg {
+  color: #5672ce;
+}
+.dayAction > svg:last-child {
+  color: #8a98b5;
+}
+.dayHistory .dayAction > svg:first-child {
+  color: #697c9c;
+}
+.dayHistory .classHistory {
+  display: block;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+}
+.dayFoot,
+.commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dayFoot {
+  padding: 8px 0 1px;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+}
+.dayFoot button,
+.commands button {
+  padding: 0 8px;
+  border-radius: 10px;
+  min-height: 40px;
+  font-size: 13px;
+  color: #3b54bb;
+  font-weight: 550;
+}
+.commands {
+  margin: 6px 0 14px;
+}
+.commands button,
+.dayFoot button:hover {
+  background: #f4f6fd;
+}
+.commands .active {
+  background: #e3e9ff;
+}
+.intake fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.intake label {
+  font-weight: 550;
+  color: #344565;
+  display: block;
+}
+.intake .drop {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 22px 12px;
+  background: #f6f8ff;
+  color: #3a59cd;
+  border-color: #bdc8ed;
+}
+.intake .drop:hover {
+  background: #edf2ff;
+}
+.intake .drop input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  margin: 0;
+}
+.intake label.datePick,
+.fileChoice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 9px 0;
+}
+.intake .datePick input {
+  width: 170px;
+  margin: 0;
+  padding: 7px;
+  font-weight: 400;
+}
+.intake .datePick {
+  margin: 9px 0 12px;
+}
+.fileChoice {
+  border-bottom: 1px solid var(--line);
+}
+.fileChoice span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.fileChoice small {
+  color: #aa3846;
+}
+.fileChoice select {
+  font-size: 13px;
+  padding: 6px;
+}
+.fileChoice button {
+  width: 33px;
+  min-height: 36px;
+}
+.intake textarea {
+  font-weight: 400;
+}
+.intake .btn {
+  min-height: 44px;
+}
+.dayView > .intake {
+  padding: 28px;
+  max-width: 740px;
+  width: 100%;
+  margin: auto;
+}
+.dayView > .intake .drop {
+  padding: 40px 14px;
+}
+body .readerHead {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+body .readerHead h2 {
+  max-width: min(68%, 880px);
+}
+.readerHead .btn {
+  margin-left: auto;
+}
+body .readerHead > small {
+  display: none;
+}
+body .readerHead > small.scopeWarning {
+  display: block;
+  color: #93580a;
+}
+.reader .notes {
+  align-self: start;
+}
+.reader .outline {
+  overflow: auto;
+  max-height: 44vh;
+}
+.reader .outline button {
+  line-height: 1.5;
+}
+.reader .outline button.active {
+  color: var(--blue);
+}
+body .readerHead > button:first-child {
+  width: 34px;
+  height: 38px;
+}
+body .studio-tabs {
+  gap: 20px;
+}
+body .studio-tabs button:last-child {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 13px;
+}
+@container (max-width:760px) {
+  .dayColumns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .dayHero.hero {
+    padding: 25px 22px;
+    min-height: 218px;
+  }
+  .dayHero .heroText {
+    width: 84%;
+  }
+  .dayHero .scene {
+    width: 76%;
+    opacity: 0.68;
+  }
+  .dayCard {
+    padding: 17px 19px 10px;
+  }
+  .dayHistory {
+    order: 1;
+  }
+  .dayHero .btn {
+    padding: 0 13px;
+  }
+  .dayTitle h1 {
+    font-size: 25px;
+  }
+  .dayTitle > button {
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+@container (max-width:465px) {
+  .dayHero .heroText {
+    width: 100%;
+  }
+  .dayHero .scene {
+    width: 100%;
+    opacity: 0.38;
+  }
+  .dayHero .btn {
+    padding: 0 10px;
+  }
+  .dayHero h2 {
+    font-size: 21px;
+  }
+  .dayHero .row {
+    gap: 7px;
+  }
+  .dayCard .taskLink b {
+    font-size: 14px;
+  }
+  .dayCard .task {
+    gap: 7px;
+  }
+  .dayView > .intake {
+    padding: 18px;
+  }
+}
+@media (max-width: 725px) {
+  body main:has(.dayView) {
+    width: 92%;
+    padding-top: 17px;
+  }
+  .dayView {
+    gap: 15px;
+  }
+  body header {
+    height: 60px;
+  }
+  header .mobile,
+  header button.search {
+    width: 36px;
+    height: 44px;
+  }
+  header button.search {
+    margin-left: 2px;
+  }
+  body .readerHead .btn {
+    min-height: 38px;
+  }
+  .dayCard .more {
+    min-height: 42px;
+  }
+  body .fileChoice select {
+    max-width: 115px;
+  }
+}
+@media (max-height: 760px) {
+  aside .brand {
+    height: 64px;
+  }
+  aside .courses {
+    margin: 10px 0;
+    padding-top: 8px;
+  }
+  aside footer .row {
+    display: none;
+  }
+}
+.dayView .dayHero {
+  order: 0;
+}
+.assistant .inlineRef {
+  font-size: 13px;
+  color: #3653c8;
+  background: #edf1ff;
+  font-weight: 600;
+  line-height: 1.45;
+  border-radius: 6px;
+  padding: 1px 5px;
+  margin: 0 2px;
+}
+.replyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 6px 0 0;
+}
+.replyActions button,
+.planLink {
+  color: #3c56c8;
+  min-height: 34px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.studyContext {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+}
+.studyContext p {
+  margin: 6px 0;
+}
+.studyContext .more {
+  min-height: 32px;
+}
+.dayHero .btn.primary {
+  background: #355bd7;
+}
+.dayHero .btn.primary:hover {
+  background: #294bc3;
+}
+body:has(.overlay) {
+  overflow: hidden;
+}
+body .dialog > .row:first-child button {
+  min-width: 35px;
+  height: 36px;
+}
+body .dialog > .row:first-child button:focus {
+  outline: none;
+}
+body .dialog > .row:first-child button:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.studioSummary {
+  min-height: 40px;
+  color: #596988;
+  font-size: 13px;
+}
+@media (min-width: 1000px) {
+  body .workspace:not(.withAssistant) .studio-player {
+    top: 84px;
+    max-height: calc(100dvh - 98px);
+  }
+}
+.studio-player {
+  scroll-margin-top: 82px;
+}

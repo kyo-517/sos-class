@@ -1,3 +1,4 @@
+import { Semester, supportedCourse } from "./Semester";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
@@ -24,6 +25,7 @@ import {
   parseSubtitles,
   readTime,
   recentMonday,
+  recentThursday,
   stamp,
   summaryChunks,
   toVtt,
@@ -93,16 +95,22 @@ function frame(
 export default function Capture() {
   const a = useStudy();
   const key = "replay-draft-" + a.id;
+  const math = /数学分析|计算机数学基础/.test(a.space?.name || "");
   const ml = a.space?.name.includes("机器学习");
   const [draft] = useState<Draft | null>(() =>
     JSON.parse(localStorage.getItem(key) || "null"),
   );
   const [title, name] = useState(
     draft?.title ||
-      (a.space?.name === "OS" ? "操作系统" : a.space?.name || "课程"),
+      (math
+        ? "计算机数学基础"
+        : a.space?.name === "OS"
+          ? "操作系统"
+          : a.space?.name || "课程"),
   );
   const [date, when] = useState(
-    draft?.date || (ml ? recentMonday() : localDate()),
+    draft?.date ||
+      (math ? recentThursday() : ml ? recentMonday() : localDate()),
   );
   const [live, setLive] = useState(false),
     [busy, wait] = useState("");
@@ -311,7 +319,13 @@ export default function Capture() {
       const matches = (r.lessons as Lesson[]).filter(
         (l) =>
           a.id === "demo" ||
-          l.name === (a.space?.name === "OS" ? "操作系统" : a.space?.name),
+          (math && /^(计算机数学基础|数学分析)/.test(l.name)) ||
+          l.name ===
+            (math
+              ? "计算机数学基础"
+              : a.space?.name === "OS"
+                ? "操作系统"
+                : a.space?.name),
       );
       list(matches);
       tell(
@@ -630,7 +644,7 @@ export default function Capture() {
           <a className="btn" target="_blank" rel="noreferrer" href={portal}>
             学校回放平台 <ExternalLink size={15} />
           </a>
-          {a.config.osCourse && (
+          {!math && a.config.osCourse && (
             <a
               className="btn"
               target="_blank"
@@ -648,9 +662,36 @@ export default function Capture() {
           )}
         </div>
         <small>
-          在独立 Chrome
-          窗口显示学校课表或操作系统回放，可读取周一机器学习、操作系统课次及专站章节。
+          {math
+            ? "数学分析对应「计算机数学基础」· 每周四下午。请在 Chrome 显示同济课表后读取，或选择下方日期并导入对应的字幕或录音。"
+            : "在独立 Chrome 窗口显示学校课表或操作系统回放，可读取周一机器学习、周四计算机数学基础、操作系统课次及专站章节。"}
         </small>
+        {supportedCourse(a.space?.name) && <Semester id={a.id} key={a.id} />}
+        {a.id !== "demo" && <Inbox id={a.id} />}
+        <div className="row wrap">
+          {math &&
+            [0, 1, 2, 3].map((i) => {
+              const dt = new Date(recentThursday() + "T12:00:00");
+              dt.setDate(dt.getDate() - 7 * i);
+              const day = localDate(dt);
+              return (
+                <button
+                  key={day}
+                  className={"tag " + (day === date ? "active" : "")}
+                  disabled={locked || dirty}
+                  onClick={() =>
+                    selectLesson({
+                      name: "计算机数学基础",
+                      day,
+                      status: "日期",
+                    })
+                  }
+                >
+                  {day.slice(5).replace("-", "/")} 周四下午
+                </button>
+              );
+            })}
+        </div>
         <div className="row wrap">
           {lessons.map((l, i) => (
             <button
@@ -1112,5 +1153,47 @@ export default function Capture() {
         {!archive.length && <p>保存的回放会出现在当前工作区。</p>}
       </section>
     </div>
+  );
+}
+
+function Inbox({ id }: { id: string }) {
+  const [box, show] = useState<{
+    dir: string;
+    jobs: { name: string; status: string; progress: number }[];
+  }>();
+  useEffect(() => {
+    let disposed = false;
+    function refresh() {
+      api("inbox?space=" + id)
+        .then((v) => {
+          if (!disposed) show(v);
+        })
+        .catch(() => {});
+    }
+    refresh();
+    const t = setInterval(refresh, 6000);
+    return () => {
+      disposed = true;
+      clearInterval(t);
+    };
+  }, [id]);
+  if (!box) return null;
+  return (
+    <details open={box.jobs.some((j) => j.status !== "已入库")}>
+      <summary>
+        自动入库 · {box.jobs.filter((j) => j.status === "已入库").length}{" "}
+        节已完成
+      </summary>
+      <p style={{ overflowWrap: "anywhere" }}>
+        把回放音视频或字幕放到这个文件夹，程序会在本机分段并尝试关联课件。
+        <br />
+        {box.dir}
+      </p>
+      {box.jobs.map((j) => (
+        <p key={j.name}>
+          {j.name} · {j.status} {j.progress}%
+        </p>
+      ))}
+    </details>
   );
 }

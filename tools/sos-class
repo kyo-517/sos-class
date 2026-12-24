@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+if [ -x ./runtime/node ];then exec ./runtime/node tools/agent.mjs "$@";fi
+runtime="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin"
+if [ -x "$runtime/node" ];then export PATH="$runtime:$PATH";fi
+exec node tools/agent.mjs "$@"

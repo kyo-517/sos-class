@@ -5,3 +5,17 @@ dist/
 .env*
 .DS_Store
 *.log
+
+*.sosclass
+*.part
+*.pem
+*.key
+*.csv
+*.m4a
+*.mp4
+*.vtt
+*.srt
+*.pdf
+*.pptx
+*.docx
+release/

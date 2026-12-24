@@ -1,4 +1,14 @@
+import { connects } from "./retrieve.ts";
+export { rank } from "./retrieve.ts";
+import { role, isScope, omitted, type Exam } from "./exam.ts";
+export type Moment = { track: number; time: number; kind: "slide" | "section" };
 export type Page = {
+  concepts?: string[];
+  moments?: Moment[];
+  bookmarks?: { title: string; depth: number }[];
+  ocrDone?: boolean;
+  track?: number;
+  atMs?: number;
   title: string;
   text: string;
   answer: string;
@@ -10,6 +20,15 @@ export type Page = {
   image?: string;
 };
 export type Doc = {
+  recording?: boolean;
+  mediaExt?: string;
+  room?: string;
+  compact?: boolean;
+  preview?: boolean;
+  lecture?: number;
+  scanning?: boolean;
+  scanError?: string;
+  track?: number;
   id: string;
   course: string;
   name: string;
@@ -18,9 +37,15 @@ export type Doc = {
   created?: number;
   base?: string;
 };
-export type Space = { id: string; name: string; root: string };
+export type Space = {
+  studio?: boolean;
+  id: string;
+  name: string;
+  root: string;
+};
 export type Stroke = { color: string; width: number; points: number[][] };
 export type Mark = {
+  listenAt?: number;
   title?: string;
   note?: string;
   wrong?: number;
@@ -31,8 +56,26 @@ export type Mark = {
   question?: string;
   answer?: string;
 };
-export type Message = { user?: boolean; text: string; refs?: string[] };
+export type Message = {
+  local?: boolean;
+  user?: boolean;
+  text: string;
+  refs?: string[];
+  times?: Record<string, number>;
+};
+export type Listening = { track: number; time: number; at: number };
+export type StudioProgress = {
+  last?: Listening;
+  pins?: Listening[];
+  goal?: number;
+  solved?: number[];
+  checked?: string[];
+  speed?: number;
+};
 export type State = {
+  exam?: Exam;
+  trail?: string[];
+  studio?: StudioProgress;
   progress: Record<string, { p: number; at: number; seen: number[] }>;
   marks: Record<string, Mark>;
   events: { type: string; at: number; fresh?: boolean }[];
@@ -47,6 +90,7 @@ export const empty: State = {
   links: [],
 };
 export type Item = Page & {
+  context?: string;
   key: string;
   d: Doc;
   i: number;
@@ -54,12 +98,32 @@ export type Item = Page & {
   seen: boolean;
 };
 export function items(docs: Doc[], state: State): Item[] {
-  return docs.flatMap((d) =>
-    d.pages.map((p, i) => {
+  const contexts = new Map<string, string>();
+  for (const target of state.exam?.targets || []) {
+    for (const k of [target.key, target.practice])
+      if (k)
+        contexts.set(
+          k,
+          [contexts.get(k), target.title, target.detail]
+            .filter(Boolean)
+            .join(" "),
+        );
+  }
+  return docs.flatMap((d) => {
+    const outline = state.exam?.outlines?.[d.id] || [];
+    let n = 0;
+    const path: string[] = [];
+    return d.pages.map((p, i) => {
+      while (outline[n]?.i <= i) {
+        const row = outline[n++];
+        path.length = row.depth;
+        path.push(row.title);
+      }
       const key = d.id + ":" + i,
         m = state.marks[key] || {};
       return {
         ...p,
+        context: [...path, contexts.get(key)].filter(Boolean).join(" "),
         key,
         d,
         i,
@@ -70,63 +134,29 @@ export function items(docs: Doc[], state: State): Item[] {
         answer: m.answer || m.ocr || p.answer,
         question: m.question || p.question,
       };
-    }),
-  );
+    });
+  });
 }
 export const searchable = (x: Item) =>
   [x.title, x.d.course, x.d.name, x.text, x.question, x.answer, x.m.note]
     .join("\n")
     .toLowerCase();
-const tokens = (s: string) => [
-  ...new Set(
-    s
-      .toLowerCase()
-      .match(/[a-z0-9]+|[\u3400-\u9fff](?=[\u3400-\u9fff])|[^\s]/g)
-      ?.flatMap((c, i, a) =>
-        /[\u3400-\u9fff]/.test(c) && a[i + 1] ? [c + a[i + 1]] : [c],
-      ) || [],
-  ),
-];
-export function rank(all: Item[], q: string) {
-  q = q.trim().toLowerCase();
-  const words = tokens(q);
-  return all
-    .map((x) => {
-      const str = searchable(x);
-      const score =
-        (str.includes(q) ? 40 : 0) +
-        (x.title.toLowerCase().includes(q) ? 30 : 0) +
-        words.reduce(
-          (n, w) =>
-            n +
-            (str.includes(w) ? 1 : 0) +
-            (x.title.toLowerCase().includes(w) ? 2 : 0),
-          0,
-        );
-      return { x, score };
-    })
-    .filter((v) => v.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map((v) => v.x);
-}
 export function linked(all: Item[], x: Item, links: string[][]) {
+  const manual = new Set(links.filter((l) => l.includes(x.key)).flat());
   return all
     .filter(
       (y) =>
         x !== y &&
         x.key !== y.key &&
-        (x.sourceKey === y.key ||
-          y.sourceKey === x.key ||
-          links.some((l) => l.includes(x.key) && l.includes(y.key)) ||
+        (connects(x, y) ||
+          manual.has(y.key) ||
           (x.d.id === y.d.id && Math.abs(x.i - y.i) === 1) ||
           (x.title.length >= 2 && y.text.includes(x.title)) ||
           (y.title.length >= 2 && x.text.includes(y.title))),
     )
     .sort((a, b) => {
       const priority = (t: Item) =>
-        x.sourceKey === t.key ||
-        t.sourceKey === x.key ||
-        links.some((l) => l.includes(x.key) && l.includes(t.key))
+        connects(x, t) || manual.has(t.key)
           ? 0
           : t.d === x.d
             ? Math.abs(t.i - x.i)
@@ -177,8 +207,16 @@ export const day = (t: number) => new Date(t).toDateString();
 
 export function plan(all: Item[], state: State, now: number) {
   const remaining =
-    12 - state.events.filter((e) => e.fresh && day(e.at) === day(now)).length;
-  const eligible = all.filter(due);
+    (state.studio?.goal ?? 12) -
+    state.events.filter((e) => e.fresh && day(e.at) === day(now)).length;
+  const eligible = all.filter(
+    (x) =>
+      due(x) &&
+      !isScope(role(x.d, state)) &&
+      role(x.d, state) !== "仅阅读" &&
+      !omitted(state, x.d, x.i) &&
+      (!x.ocrDone || !!x.m.question || !!x.m.answer),
+  );
   const repeat = eligible.filter((x) => x.m.due || x.m.wrong);
   const fresh = eligible.filter(
     (x) =>
@@ -187,12 +225,14 @@ export function plan(all: Item[], state: State, now: number) {
       (x.seen ||
         x.m.note ||
         x.m.answer ||
+        x.d.ext === "quiz" ||
         x.d.ext === "md" ||
         (!x.stamp && x.text.length > 24 && !(x.d.ext === "pdf" && x.i === 0))),
   );
   fresh.sort(
     (a, b) =>
       Number(!!b.m.title) - Number(!!a.m.title) ||
+      Number(b.d.ext === "quiz") - Number(a.d.ext === "quiz") ||
       Number(b.seen) - Number(a.seen) ||
       Number(!!b.m.note) - Number(!!a.m.note),
   );

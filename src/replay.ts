@@ -6,6 +6,12 @@ export function readTime(value: string) {
   const parts = value.replace(",", ".").split(":").map(Number);
   return Math.round(parts.reduce((sum, n) => sum * 60 + n, 0) * 1000);
 }
+export function recentThursday(date = new Date()) {
+ const d = new Date(date)
+ d.setDate(d.getDate()-((d.getDay()+3)%7))
+ if (date.getDay()===4 && date.getHours()<12) d.setDate(d.getDate()-7)
+ return localDate(d)
+}
 export function recentMonday(date = new Date()) {
   const d = new Date(date);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));

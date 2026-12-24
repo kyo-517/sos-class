@@ -1,12 +1,11 @@
+import { stamp, readTime } from "./replay";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Eye,
   EyeOff,
   Highlighter,
@@ -17,64 +16,87 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { Title } from "./ExamViews";
+import { headings, omitted, atPage, role, isScope } from "./exam";
 import { useStudy } from "./main";
-import {
-  api,
-  linked,
-  rank,
-  wrong,
-  review,
-  percent,
-  type Item,
-  type Stroke,
-} from "./core";
+import { ListenHere } from "./Studio";
+import { api, linked, wrong, review, type Item, type Stroke } from "./core";
 
 function Pdf({ x }: { x: Item }) {
   const a = useStudy(),
     canvas = useRef<HTMLCanvasElement>(null),
     [err, set] = useState("");
+  const [doc, loaded] = useState<import("pdfjs-dist").PDFDocumentProxy>();
   useEffect(() => {
-    let dispose = false,
+    let disposed = false,
       stop = () => {};
-    async function draw() {
+    async function load() {
       const pdf = await import("pdfjs-dist");
       pdf.GlobalWorkerOptions.workerSrc = (
         await import("pdfjs-dist/build/pdf.worker.min.mjs?url")
       ).default;
-      if (dispose) return;
+      if (disposed) return;
       const job = pdf.getDocument({
         url: "/api/file?space=" + a.id + "&id=" + x.d.id,
         cMapUrl: "/cmaps/",
         cMapPacked: true,
         standardFontDataUrl: "/standard_fonts/",
         wasmUrl: "/wasm/",
+        disableStream: true,
+        disableAutoFetch: true,
+        rangeChunkSize: 262144,
       });
       stop = () => {
-        job.destroy();
+        void job.destroy();
       };
-      const doc = await job.promise,
-        page = await doc.getPage(x.i + 1);
-      if (dispose) return;
+      const result = await job.promise;
+      if (!disposed) loaded(result);
+    }
+    load().catch((e) => {
+      if (!disposed) set(e.message);
+    });
+    return () => {
+      disposed = true;
+      stop();
+    };
+  }, [a.id, x.d.id]);
+  useEffect(() => {
+    if (!doc) return;
+    let disposed = false,
+      stop = () => {};
+    set("");
+    async function draw() {
+      const page = await doc!.getPage(x.i + 1);
+      if (disposed) return;
       const viewport = page.getViewport({
         scale: 1500 / page.getViewport({ scale: 1 }).width,
       });
       const el = canvas.current!;
       el.width = viewport.width;
       el.height = viewport.height;
-      await page.render({ canvas: el, viewport }).promise;
+      const task = page.render({ canvas: el, viewport });
+      stop = () => {
+        task.cancel();
+        page.cleanup();
+      };
+      await task.promise;
     }
     draw().catch((e) => {
-      if (!dispose) set(e.message);
+      if (!disposed) set(e.message);
     });
     return () => {
-      dispose = true;
+      disposed = true;
       stop();
     };
-  }, [x.key]);
+  }, [doc, x.i]);
   return err ? (
     <p>{err}</p>
   ) : (
-    <canvas ref={canvas} style={{ width: "100%", display: "block" }} />
+    <canvas
+      key={x.i}
+      ref={canvas}
+      style={{ width: "100%", display: "block" }}
+    />
   );
 }
 export function Reader() {
@@ -89,11 +111,16 @@ export function Reader() {
   useEffect(() => {
     flip(false);
     set(undefined);
-  }, [x?.key]);
+    const el = document.querySelector<HTMLElement>(".outline .active");
+    if (el?.parentElement)
+      el.parentElement.scrollTop =
+        el.offsetTop - el.parentElement.offsetTop - 55;
+  }, [x?.key, notes]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
         a.modal ||
+        (a.drawer && matchMedia("(max-width: 999px)").matches) ||
         !x ||
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)
       )
@@ -108,6 +135,38 @@ export function Reader() {
   if (!x) return <p>请先导入课件</p>;
   const { d, m, i } = x,
     lines = m.strokes || [];
+  const rows = headings(d, a.state),
+    section = atPage(rows, i);
+  const boundary =
+    !omitted(a.state, d, i) && omitted(a.state, d, i + 1) && section?.i === i;
+  const targets = a.state.exam?.targets || [];
+  const chapter = atPage(
+    rows.filter((row) => row.depth === 0),
+    i,
+  );
+  const chapterEnd =
+    rows.find((row) => row.depth === 0 && row.i > i)?.i ?? d.pages.length;
+  const candidates =
+    chapter && a.state.exam?.outlines?.[d.id] && !omitted(a.state, d, i)
+      ? targets.filter((t) => {
+          const [doc, index] = t.key.split(":");
+          return doc === d.id && +index >= chapter.i && +index < chapterEnd;
+        })
+      : [];
+  const target =
+    targets.find((t) => t.key === x.key || t.practice === x.key) ||
+    (candidates.length === 1 ? candidates[0] : undefined);
+  const previous =
+    isScope(role(d, a.state)) &&
+    a.all.find((t) => t.key === a.state.trail?.[1] && t.d !== d);
+  const Recording = ["mp4", "mov", "m4v"].includes(d.mediaExt || "")
+    ? "video"
+    : "audio";
+  const source = a.all.find((t) => isScope(role(t.d, a.state)));
+  const jumpKey = (k: string) => {
+    const page = a.all.find((t) => t.key === k);
+    if (page) a.jump(page);
+  };
   async function draft() {
     try {
       const prompt =
@@ -146,12 +205,63 @@ export function Reader() {
   return (
     <>
       <div className="row readerHead">
-        <button onClick={() => a.go(1)}>
+        <button aria-label="返回今日复习" onClick={() => a.go(0)}>
           <ArrowLeft size={21} />
         </button>
-        <h2>{d.name}</h2>
-        <small>{d.course}</small>
+        <h2>
+          <Title d={d} i={i} />
+        </h2>
+        {(boundary || omitted(a.state, d, i)) && (
+          <small className="scopeWarning">
+            {boundary ? "上方习题保留，下节不考" : "正考范围外"}
+          </small>
+        )}
+        {previous && (
+          <button className="btn soft" onClick={() => a.jump(previous)}>
+            返回第 {previous.i + 1} 页
+          </button>
+        )}
+        <ListenHere x={x} />
+        {d.room?.startsWith("https://look.tongji.edu.cn/livingroom?") && (
+          <a
+            className="btn soft"
+            href={
+              d.room +
+              "#sos-time=" +
+              Math.floor((a.cueTime ?? readTime(x.stamp || "0")) / 1000)
+            }
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            学校回放 ·{" "}
+            {stamp(a.cueTime ?? readTime(x.stamp || "0")).slice(0, 8)}
+          </a>
+        )}
+        {(d.recording || d.compact) &&
+          x.sourceKey &&
+          a.state.trail?.[1] !== x.sourceKey && (
+            <button className="btn soft" onClick={() => jumpKey(x.sourceKey!)}>
+              相关课件
+            </button>
+          )}
       </div>
+      {d.recording && (
+        <Recording
+          aria-label="老师讲解"
+          style={{ width: "100%", marginBottom: 12 }}
+          controls
+          preload="metadata"
+          key={x.key + "-" + a.cueTime}
+          src={
+            "/api/recording?space=" +
+            a.id +
+            "&id=" +
+            d.id +
+            "#t=" +
+            (a.cueTime ?? readTime(x.stamp || "0")) / 1000
+          }
+        />
+      )}
       <div className={"reader " + (!notes ? "wide" : "")}>
         <div>
           <div className="panel toolbar row">
@@ -213,7 +323,13 @@ export function Reader() {
           </div>
           <div className="sheet" ref={page}>
             {d.ext === "pdf" ? (
-              <Pdf key={x.key} x={x} />
+              <Pdf key={d.id} x={x} />
+            ) : /^(png|jpe?g|webp)$/.test(d.ext) ? (
+              <img
+                className="original"
+                alt={d.name}
+                src={"/api/file?space=" + a.id + "&id=" + d.id}
+              />
             ) : (
               <article>
                 <small>{x.stamp || d.course}</small>
@@ -328,6 +444,7 @@ export function Reader() {
               .slice(0, 8)
               .map((y) => (
                 <button className="tag" key={y.key} onClick={() => a.jump(y)}>
+                  {y.stamp ? y.stamp.slice(0, 8) + " · " : ""}
                   {y.title}
                 </button>
               ))}
@@ -345,6 +462,39 @@ export function Reader() {
         </div>
         {notes && (
           <section className="panel notes">
+            {(target || (source && source !== x)) && (
+              <div className="studyContext">
+                {target && (
+                  <>
+                    <b>
+                      {target.title}　{target.weight}
+                    </b>
+                    <p>{target.detail}</p>
+                  </>
+                )}
+                <div className="row wrap">
+                  {target?.practice && (
+                    <button
+                      className="more"
+                      onClick={() =>
+                        jumpKey(
+                          x.key === target.practice
+                            ? target.key
+                            : target.practice!,
+                        )
+                      }
+                    >
+                      {x.key === target.practice ? "回到知识点" : "做习题"}
+                    </button>
+                  )}
+                  {source && source !== x && (
+                    <button className="more" onClick={() => a.jump(source)}>
+                      查看考纲
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <h2>随堂笔记</h2>
             <p>第 {i + 1} 页 · 自动保存</p>
             <textarea
@@ -352,19 +502,19 @@ export function Reader() {
               value={m.note || ""}
               onChange={(e) => a.mark(x.key, { note: e.target.value })}
             />
-            <button className="btn soft" onClick={() => a.setModal("chat")}>
+            <button className="btn soft" onClick={() => a.ask()}>
               <Sparkles size={16} />
               询问本页
             </button>
-            <h3>本节目录</h3>
+            <h3>章节目录</h3>
             <div className="outline">
-              {d.pages.map((p, j) => (
+              {headings(d, a.state).map(({ i: j, title }, index) => (
                 <button
-                  key={j}
+                  key={index}
                   onClick={() => a.open(d, j)}
-                  className={i === j ? "active" : ""}
+                  className={section?.i === j ? "active" : ""}
                 >
-                  {j + 1}　{a.state.marks[d.id + ":" + j]?.title || p.title}
+                  {j + 1}　{title}
                 </button>
               ))}
             </div>
@@ -450,7 +600,10 @@ export function Review() {
             </option>
           ))}
         </select>
-        <small>每日新增最多 12 张 · 优先复习到期卡和已读内容</small>
+        <small>
+          每日新增最多 {a.state.studio?.goal ?? 12} 张 ·
+          优先复习到期卡和已读内容
+        </small>
       </div>
       <section className="panel flash">
         {!x ? (
@@ -492,6 +645,7 @@ export function Review() {
                 翻转卡片
               </button>
             )}
+            <ListenHere x={x} />
             <button className="source" onClick={() => a.jump(x)}>
               {x.d.name} · {x.stamp || "第 " + (x.i + 1) + " 页"}{" "}
               <ArrowRight size={15} />
@@ -652,170 +806,5 @@ export function MapView() {
           </button>
         ))}
     </section>
-  );
-}
-export function Chat() {
-  const a = useStudy(),
-    [q, set] = useState(""),
-    [busy, wait] = useState(false),
-    [hint, tell] = useState(""),
-    end = useRef<HTMLDivElement>(null);
-  const x = a.active,
-    history = a.state.chat;
-  useEffect(() => {
-    end.current?.scrollIntoView();
-  }, [history.length, busy]);
-  async function send(copy = false) {
-    if (busy || !x) return;
-    const question =
-      q.trim() || "请结合我的学习进度讲解这一页，并出一道题考我。";
-    const matches = rank(a.all, question);
-    const refs = [
-      ...new Set([x, ...matches, ...linked(a.all, x, a.state.links)]),
-    ].slice(0, 5);
-    const prompt =
-      "当前课程 " +
-      x.d.name +
-      "，已阅读 " +
-      percent(a.state, x.d) +
-      "%，当前第 " +
-      (x.i + 1) +
-      " 页。待纠正错题 " +
-      a.all
-        .filter(wrong)
-        .slice(0, 6)
-        .map((t) => t.title)
-        .join("、") +
-      "。\n" +
-      refs
-        .map(
-          (r, i) =>
-            "[" +
-            (i + 1) +
-            "] " +
-            r.d.name +
-            " " +
-            (r.stamp || "第 " + (r.i + 1) + " 页") +
-            "\n" +
-            r.text.slice(0, 1800) +
-            "\n笔记 " +
-            (r.m.note || "").slice(0, 500) +
-            "\n复习卡 " +
-            r.question +
-            " " +
-            r.answer.slice(0, 400),
-        )
-        .join("\n") +
-      "\n问题 " +
-      question;
-    if (copy) {
-      try {
-        await navigator.clipboard.writeText(prompt);
-        tell("已复制，请粘贴到 ChatGPT");
-      } catch {
-        tell("浏览器未允许复制");
-      }
-      return;
-    }
-    wait(true);
-    tell("");
-    try {
-      const answer = a.config.model
-        ? (await api("ask?space=" + a.id, { prompt, history })).text
-        : "本地匹配结果 · " +
-          percent(a.state, x.d) +
-          "% 已阅读\n\n" +
-          [...new Set([...matches, x])]
-            .slice(0, 3)
-            .map(
-              (r) =>
-                "[" +
-                (refs.indexOf(r) + 1) +
-                "] " +
-                r.title +
-                "\n" +
-                (r.m.note ? "笔记：" + r.m.note + "\n" : "") +
-                (r.answer || r.text).slice(0, 380),
-            )
-            .join("\n\n");
-      a.update((s) => ({
-        ...s,
-        chat: [
-          ...s.chat,
-          { text: question, user: true },
-          { text: answer, refs: refs.map((r) => r.key) },
-        ],
-      }));
-      set("");
-    } catch (e: any) {
-      tell(e.message);
-    } finally {
-      wait(false);
-    }
-  }
-  if (!x) return <p>导入资料后即可结合课件提问。</p>;
-  return (
-    <>
-      <small>
-        {a.config.model || "本地检索 · 未接入生成模型"}　·　{x.d.name} 第{" "}
-        {x.i + 1} 页
-      </small>
-      <div className="messages">
-        {!history.length && (
-          <p>
-            可以询问本页概念，也可以搜索其他课件中的相关内容。
-            {a.config.model
-              ? "发送时会将相关页、笔记和对话交给已配置的模型。"
-              : "需要进一步讲解时，复制提问及相关资料到 ChatGPT。"}
-          </p>
-        )}
-        {history.map((m, i) => (
-          <div className={m.user ? "bubble user" : "bubble"} key={i}>
-            {m.text}
-            {m.refs?.map((k, j) => {
-              const r = a.all.find((t) => t.key === k);
-              return (
-                r && (
-                  <button key={k} className="tag" onClick={() => a.jump(r)}>
-                    [{j + 1}] {r.title}
-                  </button>
-                )
-              );
-            })}
-          </div>
-        ))}
-        {busy && <p>正在回答…</p>}
-        <div ref={end} />
-      </div>
-      <textarea
-        value={q}
-        onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            send();
-          }
-        }}
-        placeholder="结合当前页提问…"
-        autoFocus
-      />
-      <small>{hint}</small>
-      <div className="row between wrap">
-        <button
-          disabled={busy}
-          onClick={() => a.update((s) => ({ ...s, chat: [] }))}
-        >
-          清空
-        </button>
-        <button className="btn soft" onClick={() => send(true)}>
-          <Copy size={15} />
-          复制给 ChatGPT
-        </button>
-        <button className="btn primary" disabled={busy} onClick={() => send()}>
-          <ArrowUp size={16} />
-          {a.config.model ? "发送" : "检索"}
-        </button>
-      </div>
-    </>
   );
 }

@@ -1,3 +1,6 @@
+import { Share } from "./ShareDialog";
+import { hybrid, semantic, type Semantic } from "./hybrid";
+import { stamp } from "./replay";
 import React, {
   createContext,
   useContext,
@@ -7,6 +10,7 @@ import React, {
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Share2,
   LayoutDashboard,
   FolderOpen,
   Layers,
@@ -19,47 +23,46 @@ import {
   Plus,
   Sparkles,
   X,
-  ArrowRight,
   ChevronRight,
   BookOpen,
-  Flame,
   BrainCircuit,
   Boxes,
   Globe,
   Monitor,
   GraduationCap,
   Menu,
-  CloudUpload,
   Check,
-  Folder,
   RefreshCw,
 } from "lucide-react";
 import {
   api,
   empty,
   items,
-  rank,
-  day,
   percent,
   plan,
-  wrong,
   type Doc,
   type State,
   type Item,
   type Space,
 } from "./core";
-import Scene from "./Scene";
-import { Reader, Review, MapView, Notes, Chat } from "./Study";
+import { Today, ImportBox, courseName } from "./Today";
+import { excerpt } from "./retrieve";
+import { Studio, STUDIO, type StudioTarget } from "./Studio";
+import { Reader, Review, MapView, Notes } from "./Study";
 import Capture from "./Capture";
 import "./style.css";
+import "./experience.css";
+import { GeneratePlan, Chapters, ExamForm, Purpose } from "./ExamViews";
+import { Assistant, ModelForm } from "./Assistant";
+import { role } from "./exam";
 
 const nav = [
-  ["学习总览", LayoutDashboard],
+  ["今日复习", LayoutDashboard],
   ["课程资料", FolderOpen],
   ["复习闪卡", Layers],
   ["知识图谱", Network],
   ["笔记与错题", NotebookPen],
-  ["课堂回放", Video],
+  ["回放与录制", Video],
 ] as const;
 const titles = [...nav.map((x) => x[0]), "阅读课件", "空间设置"];
 export const colors = [
@@ -93,12 +96,16 @@ let saving = Promise.resolve();
 function useApp() {
   const [config, setConfig] = useState<{
     spaces: Space[];
+    sharing?: boolean;
     vision: boolean;
     osCourse?: string;
     speech?: boolean;
     batch?: boolean;
     timetable?: boolean;
     model: string;
+    modelBase?: string;
+    hasKey?: boolean;
+    book?: boolean;
   }>({ spaces: [], vision: false, model: "" });
   const [id, setId] = useState(() => {
       const requested = new URLSearchParams(location.search).get("space");
@@ -111,7 +118,13 @@ function useApp() {
   const [state, setState] = useState<State>(empty),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
-  const [view, setView] = useState(location.hash === "#replay" ? 5 : 0),
+  const [view, setView] = useState(
+      location.hash === "#studio"
+        ? STUDIO
+        : location.hash === "#replay"
+          ? 5
+          : 0,
+    ),
     [modal, setModal] = useState(""),
     [course, setCourse] = useState(""),
     [menu, setMenu] = useState(false);
@@ -120,6 +133,23 @@ function useApp() {
     [error, fail] = useState("");
   const [current, select] = useState(""),
     [focus, setFocus] = useState("");
+  const [drawer, showDrawer] = useState<{ q?: string } | null>(null);
+  function ask(q?: string) {
+    setModal("");
+    setMenu(false);
+    showDrawer({ q });
+  }
+  function closeAssistant() {
+    showDrawer(null);
+    document
+      .querySelector<HTMLButtonElement>(".ai")
+      ?.focus({ preventScroll: true });
+  }
+  const [studioTarget, targetStudio] = useState<StudioTarget>({});
+  function studio(target: StudioTarget = {}) {
+    targetStudio(target);
+    go(STUDIO);
+  }
   const space = config.spaces.find((x) => x.id === id);
   const courses = [...new Set(docs.map((d) => d.course))];
   const curated = new Set(
@@ -130,11 +160,20 @@ function useApp() {
   const recent = [...docs].sort(
     (a, b) =>
       (state.progress[b.id]?.at || 0) - (state.progress[a.id]?.at || 0) ||
+      Number(role(b, state) === "教材") - Number(role(a, state) === "教材") ||
       Number(curated.has(b.id)) - Number(curated.has(a.id)) ||
       (curated.has(a.id) ? 0 : (b.created || 0) - (a.created || 0)),
   );
-  const all = React.useMemo(() => items(docs, state), [docs, state]);
-  const first = all.find((x) => x.d === recent[0] && x.m.title);
+  const all = React.useMemo(
+    () => items(docs, state),
+    [docs, state.marks, state.progress, state.exam],
+  );
+  const first =
+    all.find(
+      (x) =>
+        x.key === state.exam?.targets?.find((t) => !t.done)?.key &&
+        x.d === recent[0],
+    ) || all.find((x) => x.d === recent[0] && x.m.title);
   const active =
     all.find((x) => x.key === current) ||
     all.find(
@@ -164,16 +203,33 @@ function useApp() {
     setMenu(false);
     setModal("");
     setView(n);
+    if (
+      n === STUDIO ||
+      location.hash === "#studio" ||
+      location.hash === "#replay"
+    ) {
+      const url = new URL(location.href);
+      url.hash = n === STUDIO ? "studio" : "";
+      url.searchParams.set("space", id);
+      url.searchParams.delete("lesson");
+      window.history.replaceState(null, "", url);
+    }
     setCourse(c);
     setReviewMode(mode);
     window.scrollTo(0, 0);
   }
-  function open(d: Doc, p = state.progress[d.id]?.p || 0) {
+  const [cueTime, seekCue] = useState<number>();
+  function open(d: Doc, p = state.progress[d.id]?.p || 0, time?: number) {
+    seekCue(time);
     p = Math.min(p, d.pages.length - 1);
     select(d.id + ":" + p);
     go(6);
     update((s) => ({
       ...s,
+      trail: [
+        d.id + ":" + p,
+        ...(s.trail || []).filter((k) => k !== d.id + ":" + p),
+      ].slice(0, 12),
       progress: {
         ...s.progress,
         [d.id]: {
@@ -185,8 +241,21 @@ function useApp() {
       events: [...s.events, { type: "read", at: Date.now() }],
     }));
   }
-  function jump(x: Item) {
-    open(x.d, x.i);
+  function jump(x: Item, time?: number) {
+    if (x.d.track && space?.studio && time != null) {
+      select(x.key);
+      return studio({
+        tab: "原声",
+        track: x.d.track,
+        time,
+        back: view === 6 ? active.key : undefined,
+      });
+    }
+    if (x.track && x.d.ext === "quiz" && space?.studio) {
+      select(x.key);
+      return studio({ tab: "自测", track: x.track, time: x.atMs, key: x.key });
+    }
+    open(x.d, x.i, time);
   }
   function switchSpace(v: string) {
     window.history.replaceState(null, "", location.pathname);
@@ -195,8 +264,11 @@ function useApp() {
       setModal("");
       return;
     }
+    showDrawer(null);
+    targetStudio({});
     setId(v);
     go(0);
+    window.history.replaceState(null, "", location.pathname + "?space=" + v);
     select("");
     setFocus("");
     setDocs([]);
@@ -256,21 +328,61 @@ function useApp() {
     };
   }, [id, refresh]);
   useEffect(() => {
+    if (!modal) return;
+    const dialog = document.querySelector<HTMLElement>(".dialog");
+    if (!dialog) return;
+    const controls = () =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary",
+        ),
+      ).filter((x) => x.getClientRects().length);
+    if (!dialog.contains(document.activeElement)) controls()[0]?.focus();
+    function loop(e: KeyboardEvent) {
+      if (e.key !== "Tab") return;
+      const list = controls(),
+        first = list[0],
+        last = list.at(-1);
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
+    }
+    window.addEventListener("keydown", loop);
+    return () => window.removeEventListener("keydown", loop);
+  }, [modal]);
+  useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setModal("search");
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        drawer ? closeAssistant() : ask();
+      }
       if (e.key === "Escape") {
+        if (!modal && drawer) closeAssistant();
         setModal("");
         setMenu(false);
       }
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, []);
+  }, [drawer, modal]);
   return {
-    today: plan(all, state, now),
+    drawer,
+    ask,
+    closeAssistant,
+    studio,
+    studioTarget,
+    cueTime,
+    select,
+    today: React.useMemo(() => plan(all, state, now), [all, state, now]),
     id,
     docs,
     state,
@@ -314,53 +426,88 @@ function App() {
           <img src="/logo.svg" />
           SOS Class
         </button>
-        <button className="space" onClick={() => a.setModal("spaces")}>
-          <GraduationCap size={20} />
-          <b>
-            {a.id === "demo" ? "示例学习空间" : a.space?.name || "学习空间"}
-          </b>
-          <ChevronsUpDown size={15} />
-        </button>
-        <nav>
-          {nav.map(([t, I], i) => (
+        <nav aria-label="复习">
+          {[0, 1, 2, 4].map((i) => {
+            const [label, Icon] = nav[i];
+            return (
+              <button
+                key={label}
+                className={
+                  a.view === i || (i === 1 && a.view === 6) ? "active" : ""
+                }
+                onClick={() => a.go(i)}
+              >
+                <Icon />
+                {label}
+                {i === 2 && !!a.today.length && <em>{a.today.length}</em>}
+              </button>
+            );
+          })}
+          {a.space?.studio && (
             <button
-              key={t}
-              className={a.view === i && !a.course ? "active" : ""}
-              onClick={() => a.go(i)}
+              className={a.view === STUDIO ? "active" : ""}
+              onClick={() => a.studio()}
             >
-              <I />
-              {t}
-              {i === 2 && <em>{a.today.length}</em>}
+              <Video />
+              课堂复习库
             </button>
-          ))}
+          )}
         </nav>
         <div className="courses">
           <div className="row between">
             <small>我的课程</small>
-            <button title="导入课件" onClick={() => a.setModal("upload")}>
+            <button title="新建课程" onClick={() => a.setModal("add")}>
               <Plus size={17} />
             </button>
           </div>
-          {a.courses.map((c, i) => (
-            <button
-              key={c}
-              className={a.course === c ? "active" : ""}
-              onClick={() => a.go(1, c)}
-            >
-              <i style={{ background: colors[i % 6] }} />
-              {c}
-            </button>
-          ))}
+          {a.config.spaces
+            .filter((v) => v.id !== "demo")
+            .map((v, i) => (
+              <button
+                key={v.id}
+                onClick={() => {
+                  a.setMenu(false);
+                  if (a.id === v.id) a.go(0);
+                  else a.switchSpace(v.id);
+                }}
+                className={v.id === a.id ? "active" : ""}
+              >
+                <i style={{ background: colors[i % colors.length] }} />
+                {courseName(v.name)}
+              </button>
+            ))}
         </div>
+        <nav className="toolsNav">
+          <button
+            className={a.view === 3 ? "active" : ""}
+            onClick={() => a.go(3)}
+          >
+            <Network />
+            知识图谱
+          </button>
+          <button
+            className={a.view === 5 ? "active" : ""}
+            onClick={() => a.go(5)}
+          >
+            <Video />
+            回放与录制
+          </button>
+        </nav>
         <footer>
+          <button onClick={() => a.setModal("spaces")}>
+            <ChevronsUpDown />
+            切换工作区
+          </button>
           <button onClick={() => a.go(7)}>
             <Settings />
             空间设置
           </button>
           <div className="row">
-            <span className="avatar">K</span>
+            <span className="avatar">
+              <GraduationCap size={20} />
+            </span>
             <div>
-              <b>Kyo</b>
+              <b>我的学习空间</b>
               <small>
                 <i />
                 本地工作区
@@ -369,23 +516,45 @@ function App() {
           </div>
         </footer>
       </aside>
-      <div className="workspace">
+      <div className={"workspace " + (a.drawer ? "withAssistant" : "")}>
         <header>
-          <button className="mobile" onClick={() => a.setMenu(true)}>
+          <button
+            aria-label="打开导航"
+            className="mobile"
+            onClick={() => a.setMenu(true)}
+          >
             <Menu />
           </button>
-          <button className="search" onClick={() => a.setModal("search")}>
+          <button
+            aria-label="搜索资料"
+            className="search"
+            onClick={() => a.setModal("search")}
+          >
             <Search size={18} />
-            <span>搜索课件、知识点、笔记...</span>
+            <span>搜索知识点、原声、笔记</span>
             <kbd>⌘ K</kbd>
           </button>
           <div className="row">
-            <button className="btn ai" onClick={() => a.setModal("chat")}>
-              <Sparkles size={17} />
-              AI 助手
+            <button
+              className="shareOpen"
+              title="分享与导入"
+              aria-label="分享与导入"
+              onClick={() => a.setModal("share")}
+            >
+              <Share2 size={19} />
             </button>
             <button
-              className="btn primary"
+              className="btn ai"
+              title="复习助手 ⌘J"
+              aria-expanded={!!a.drawer}
+              aria-controls="assistant"
+              onClick={() => (a.drawer ? a.closeAssistant() : a.ask())}
+            >
+              <Sparkles size={17} />
+              复习助手
+            </button>
+            <button
+              className="btn intakeTrigger"
               onClick={() => a.setModal("upload")}
             >
               <Plus size={18} />
@@ -411,12 +580,13 @@ function App() {
             <p>正在读取工作区…</p>
           ) : (
             <>
-              {a.view !== 0 && a.view !== 6 && (
+              {a.view === STUDIO && <Studio />}
+              {a.view !== STUDIO && a.view !== 0 && a.view !== 6 && (
                 <h1>{a.course || titles[a.view]}</h1>
               )}
               {
                 [
-                  <Home />,
+                  <Today />,
                   <Library />,
                   <Review />,
                   <MapView />,
@@ -430,6 +600,7 @@ function App() {
           )}
         </main>
       </div>
+      <Assistant key={a.id} />
       {a.modal && (
         <div
           className="overlay"
@@ -437,15 +608,23 @@ function App() {
             if (e.target === e.currentTarget) a.setModal("");
           }}
         >
-          <div className={"dialog " + a.modal}>
+          <div
+            role="dialog"
+            aria-labelledby="modalTitle"
+            aria-modal="true"
+            className={"dialog " + a.modal}
+          >
             <div className="row between">
-              <h2>
+              <h2 id="modalTitle">
                 {
                   {
-                    upload: "导入资料",
+                    share: "分享与导入",
+                    upload: courseName(a.space?.name) + " · 资料与范围",
                     spaces: "切换工作区",
                     add: "新建本地工作区",
-                    chat: "AI 学习助手",
+                    generate: "生成复习清单",
+                    chapters: "选择章节",
+                    exam: "复习要求",
                     search: "搜索工作区",
                   }[a.modal]
                 }
@@ -454,8 +633,16 @@ function App() {
                 <X />
               </button>
             </div>
-            {a.modal === "chat" ? (
-              <Chat />
+            {a.modal === "share" ? (
+              <Share key={a.id} />
+            ) : a.modal === "upload" ? (
+              <ImportBox />
+            ) : a.modal === "generate" ? (
+              <GeneratePlan />
+            ) : a.modal === "chapters" ? (
+              <Chapters />
+            ) : a.modal === "exam" ? (
+              <ExamForm />
             ) : a.modal === "search" ? (
               <SearchView />
             ) : (
@@ -467,208 +654,35 @@ function App() {
     </Context.Provider>
   );
 }
-function Home() {
-  const { recent, state, open, all, go, now, setModal } = useStudy();
-  const d = recent[0],
-    p = d
-      ? (state.progress[d.id]?.p ??
-        all.find((x) => x.d === d && x.m.title)?.i ??
-        0)
-      : 0,
-    date = new Date(now),
-    hour = date.getHours();
-  const days = Array.from({ length: 7 }, (_, i) => now - (6 - i) * 86400000);
-  const count = days.map(
-    (t) =>
-      state.events.filter((e) => day(e.at) === day(t) && e.type === "review")
-        .length,
-  );
-  const pending = plan(all, state, now).length,
-    done = count[6],
-    total = pending + done;
-  const dates = new Set(state.events.map((e) => day(e.at)));
-  let streak = 0;
-  while (dates.has(day(now - streak * 86400000))) streak++;
-  return (
-    <>
-      <div className="row between greeting">
-        <div>
-          <h1>
-            {hour < 5
-              ? "夜深了"
-              : hour < 11
-                ? "早上好"
-                : hour < 14
-                  ? "中午好"
-                  : hour < 18
-                    ? "下午好"
-                    : "晚上好"}
-            ，Kyo <span>👋</span>
-          </h1>
-          <small>
-            {date.toLocaleDateString("zh-CN", {
-              month: "long",
-              day: "numeric",
-              weekday: "long",
-            })}
-            　·　
-            {pending
-              ? "今天还有 " + pending + " 张闪卡待复习"
-              : "今天的复习任务已完成"}
-          </small>
-        </div>
-        <div className="streak">
-          <Flame size={18} fill="#ff973e" stroke="#ff8229" />
-          连续学习 <strong>{streak}</strong> 天
-        </div>
-      </div>
-      <div className="dashboard">
-        <section className="hero">
-          <Scene />
-          <div className="heroText">
-            <div className="row eyebrow">
-              <BookOpen size={17} />
-              {d
-                ? state.progress[d.id]
-                  ? "继续学习"
-                  : "开始学习"
-                : "开始学习"}
-            </div>
-            <h2>{d?.name || "导入第一份课件"}</h2>
-            <div className="sub">
-              {d
-                ? d.course +
-                  "　·　第 " +
-                  (p + 1) +
-                  " / " +
-                  d.pages.length +
-                  " 页"
-                : "选择课件或绑定本地目录"}
-            </div>
-            {d && (
-              <div className="row heroProgress">
-                <div className="track">
-                  <div style={{ width: percent(state, d) + "%" }} />
-                </div>
-                {percent(state, d)}%
-              </div>
-            )}
-            <button
-              className="btn primary"
-              onClick={() => (d ? open(d, p) : setModal("upload"))}
-            >
-              {d
-                ? state.progress[d.id]
-                  ? "继续学习"
-                  : "开始学习"
-                : "导入资料"}
-              <ArrowRight size={17} />
-            </button>
-          </div>
-        </section>
-        <section className="panel daily">
-          <h2>今日复习</h2>
-          <div className="row dailybody">
-            <div
-              className="ring"
-              style={{
-                background:
-                  "conic-gradient(#5864f5 " +
-                  (total ? (done / total) * 100 : 0) +
-                  "%, #eef0ff 0)",
-              }}
-            >
-              <div>
-                <b>{pending}</b>
-                <small>待复习</small>
-              </div>
-            </div>
-            <div>
-              <div>
-                <i />
-                已复习 <b>{done}</b>
-              </div>
-              <div>
-                <i />
-                待复习 <b>{pending}</b>
-              </div>
-            </div>
-          </div>
-          <button className="btn soft" onClick={() => go(2)}>
-            <Layers size={17} />
-            开始复习
-            <ArrowRight size={16} />
-          </button>
-        </section>
-        <section className="panel recent">
-          <div className="row between">
-            <h2>
-              {Object.keys(state.progress).length ? "最近学习" : "推荐学习"}
-            </h2>
-            <button className="more" onClick={() => go(1)}>
-              查看全部 <ChevronRight size={15} />
-            </button>
-          </div>
-          <FileList docs={recent.slice(0, 4)} />
-        </section>
-        <section className="panel stats">
-          <div className="row between">
-            <h2>学习统计</h2>
-            <small>近 7 天</small>
-          </div>
-          <div className="sum">
-            <strong>{count.reduce((a, b) => a + b, 0)}</strong> 张闪卡已复习
-          </div>
-          <div className="chart">
-            {days.map((t, i) => (
-              <div key={i} title={count[i] + " 张"}>
-                <div
-                  style={{
-                    height: (count[i] / Math.max(...count, 1)) * 90 + 2 + "px",
-                  }}
-                />
-                <small>{"日一二三四五六"[new Date(t).getDay()]}</small>
-              </div>
-            ))}
-          </div>
-          <div className="row bottomStats">
-            {[
-              ["已解锁", all.filter((x) => x.seen || x.m.level).length, 3],
-              ["笔记", all.filter((x) => x.m.note).length, 4],
-              ["错题", all.filter(wrong).length, 4],
-            ].map(([t, n, v]) => (
-              <button key={t} onClick={() => go(+v, "", String(t))}>
-                <b>{n}</b>
-                <small>{t}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-    </>
-  );
-}
 function FileList({ docs }: { docs: Doc[] }) {
   const a = useStudy();
   return (
     <div className="files">
       {docs.map((d) => (
-        <button className="file" key={d.id} onClick={() => a.open(d)}>
-          <Cover n={a.courses.indexOf(d.course)} />
-          <div className="info">
-            <b>{d.name}</b>
-            <small>
-              {d.course}　·　{d.pages.length} 页
-            </small>
-          </div>
-          <div className="progress row">
-            <div className="track">
-              <div style={{ width: percent(a.state, d) + "%" }} />
+        <div className="libraryItem" key={d.id}>
+          <button
+            className="file"
+            onClick={() =>
+              d.ext === "quiz" ? a.studio({ tab: "自测" }) : a.open(d)
+            }
+          >
+            <Cover n={a.courses.indexOf(d.course)} />
+            <div className="info">
+              <b>{d.name}</b>
+              <small>
+                {d.course}　·　{d.pages.length} 页
+              </small>
             </div>
-            {percent(a.state, d)}%
-          </div>
-          <ChevronRight size={16} />
-        </button>
+            <div className="progress row">
+              <div className="track">
+                <div style={{ width: percent(a.state, d) + "%" }} />
+              </div>
+              {percent(a.state, d)}%
+            </div>
+            <ChevronRight size={16} />
+          </button>
+          <Purpose d={d} />
+        </div>
       ))}
       {!docs.length && (
         <button className="btn soft" onClick={() => a.setModal("upload")}>
@@ -683,10 +697,31 @@ function Library() {
   return (
     <section className="panel">
       <div className="row between">
-        <small>{a.space?.root}</small>
+        <small>{a.docs.length} 份资料</small>
         <button title="重新扫描" onClick={a.reload}>
           <RefreshCw size={17} />
         </button>
+      </div>
+      {a.config.model && a.docs.length > 0 && (
+        <button className="btn soft" onClick={() => a.setModal("generate")}>
+          <Sparkles size={15} />
+          生成复习清单
+        </button>
+      )}
+      <p>助手优先参考考纲。设为「仅阅读」可排除检索。</p>
+      <div className="commands">
+        <button className={!a.course ? "active" : ""} onClick={() => a.go(1)}>
+          全部
+        </button>
+        {a.courses.map((c) => (
+          <button
+            key={c}
+            className={a.course === c ? "active" : ""}
+            onClick={() => a.go(1, c)}
+          >
+            {c}
+          </button>
+        ))}
       </div>
       <FileList
         docs={a.recent.filter((d) => !a.course || a.course === d.course)}
@@ -695,85 +730,140 @@ function Library() {
   );
 }
 function SearchView() {
-  const { all, jump } = useStudy(),
+  const { id, all, jump, space, studio, ask, state, go, setModal } = useStudy(),
     [q, set] = useState("");
-  const found = rank(all, q);
+  const deferred = React.useDeferredValue(q.trim());
+  const [reply, receive] = useState<
+    Semantic & { query: string; space: string }
+  >();
+  const data =
+    reply?.query === deferred && reply.space === id ? reply : undefined;
+  const latest = useRef(q);
+  latest.current = q;
+  useEffect(() => {
+    if (!deferred) return;
+    let disposed = false;
+    async function search() {
+      const v = await semantic(id, deferred);
+      if (disposed) return;
+      receive({ ...v, query: deferred, space: id });
+      if (v.enabled && v.count < v.total)
+        timer = window.setTimeout(search, 3200);
+    }
+    let timer = window.setTimeout(search, 165);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [id, deferred, all]);
+  const {
+    list: found,
+    labels,
+    phrases,
+  } = React.useMemo(
+    () =>
+      deferred
+        ? hybrid(all, state, deferred, data?.hits)
+        : {
+            list: (state.trail || [])
+              .flatMap((k) => all.find((x) => x.key === k) || [])
+              .slice(0, 5),
+            labels: new Map<Item, string>(),
+            phrases: [],
+          },
+    [all, deferred, state, data],
+  );
+  const match = (x: Item) => data?.hits.find((t) => t.key === x.key);
+  async function first() {
+    if (!q.trim()) {
+      if (found[0]) jump(found[0]);
+      return;
+    }
+    const v = deferred === q.trim() && data ? data : await semantic(id, q);
+    if (latest.current !== q) return;
+    const hit = hybrid(all, state, q.trim(), v.hits).list[0];
+    if (hit) jump(hit, v.hits.find((t) => t.key === hit.key)?.time);
+    else ask(q);
+  }
   return (
     <>
       <input
         autoFocus
-        placeholder="输入关键词，搜索课件、字幕和笔记"
+        placeholder="用自己的话搜课件、老师讲解和笔记"
         value={q}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && found.length) jump(found[0]);
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            void first();
+          }
         }}
       />
+      {!q.trim() ? (
+        <div className="commands">
+          <button onClick={() => setModal("chapters")}>选择章节</button>
+          <button onClick={() => go(4, "", "错题")}>我的错题</button>
+          <button onClick={() => setModal("upload")}>导入考试范围</button>
+        </div>
+      ) : (
+        <button className="tag" onClick={() => ask(q)}>
+          问助手「{q.trim()}」
+        </button>
+      )}
+      {space?.studio && q.trim() && (
+        <button
+          className="tag"
+          onClick={() => studio({ tab: "原声", query: q.trim() })}
+        >
+          在课堂原声中查找「{q.trim()}」
+        </button>
+      )}
+      {deferred && (
+        <p className="searchHint" role="status">
+          {!data
+            ? "正在本机匹配…"
+            : data.enabled
+              ? data.total > data.count
+                ? "本机索引 " + data.count + " / " + data.total
+                : "本机语义 · 关键词 · 关联概念"
+              : "关键词 · 关联概念"}
+          {phrases.length ? "　" + phrases.join(" / ") : ""}
+        </p>
+      )}
       {found.slice(0, 60).map((x) => (
-        <button className="result" key={x.key} onClick={() => jump(x)}>
+        <button
+          className="result"
+          key={x.key}
+          onClick={() => jump(x, match(x)?.time)}
+        >
           <b>{x.title}</b>
           <small>
-            {x.d.name} · {x.stamp || "第 " + (x.i + 1) + " 页"}
+            {x.d.name} ·{" "}
+            {match(x)?.time != null
+              ? (x.d.compact ? "课堂 " : "回听 ") +
+                stamp(match(x)!.time!).slice(0, 8)
+              : x.stamp || "第 " + (x.i + 1) + " 页"}
+            {labels.get(x) && " · " + labels.get(x)}
           </small>
-          <p>{(x.m.note || x.text).slice(0, 130)}</p>
+          <p>
+            {excerpt(
+              match(x)?.text || [x.m.note, x.text].filter(Boolean).join(" "),
+              deferred,
+              130,
+            )}
+          </p>
         </button>
       ))}
-      {!found.length && <p>没有匹配结果</p>}
+      {!found.length && data && deferred && <p>没有匹配结果</p>}
     </>
   );
 }
 function Manage() {
   const a = useStudy(),
-    [busy, setBusy] = useState(false),
     [err, setErr] = useState("");
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
-    setBusy(true);
-    try {
-      for (const f of Array.from(files))
-        await api(
-          "upload?space=" + a.id + "&name=" + encodeURIComponent(f.name),
-          f,
-        );
-      a.go(1);
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      a.reload();
-      setBusy(false);
-    }
-  }
   return (
     <>
       {err && <p className="alert">{err}</p>}
-      {a.modal === "upload" ? (
-        <>
-          <label
-            className="drop"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              upload(e.dataTransfer.files);
-            }}
-          >
-            <CloudUpload size={34} />
-            <b>{busy ? "正在导入…" : "点击选择或拖放课件到这里"}</b>
-            <small>PDF、PPTX、Markdown、TXT、SRT、VTT · 单文件 ≤ 100 MB</small>
-            <input
-              hidden
-              multiple
-              type="file"
-              disabled={busy}
-              onChange={(e) => upload(e.target.files)}
-            />
-          </label>
-          <p>文件将复制到 {a.space?.root}</p>
-          <button className="btn soft" onClick={() => a.setModal("add")}>
-            <Folder size={17} />
-            绑定其他本地文件夹
-          </button>
-        </>
-      ) : a.modal === "spaces" ? (
+      {a.modal === "spaces" ? (
         <>
           {a.config.spaces.map((s) => (
             <button
@@ -825,12 +915,10 @@ function SettingsView() {
       <button className="btn soft" onClick={() => a.setModal("add")}>
         新建工作区
       </button>
-      <h3>学习助手 · {a.config.model || "本地检索"}</h3>
-      <p>
-        默认在本机检索课件和笔记。可以复制带出处与进度的提问，在 ChatGPT
-        中粘贴。接入模型请在项目 .env 文件设置 MODEL_URL、MODEL_NAME 和可选的
-        MODEL_KEY，重启服务后生效。启用模型并发送时会将相关资料和近期对话发给配置的服务。
-      </p>
+      <ModelForm />
+      <button className="btn soft" onClick={() => a.setModal("exam")}>
+        设置考试日期与复习要求
+      </button>
       <h3>课堂回放</h3>
       <p>
         {a.config.speech

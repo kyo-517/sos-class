@@ -56,7 +56,7 @@ func readTable(_ e: AXUIElement) {
           let node = children(title).first
         else { continue }
         let name = value(node)
-        guard (name == "机器学习" && days[col].contains("周一")) || name == "操作系统" else { continue }
+        guard (name == "机器学习" && days[col].contains("周一")) || name == "操作系统" || name.hasPrefix("计算机数学基础") || name.hasPrefix("数学分析") else { continue }
         result.append(Lesson(name: name, day: month + days[col], status: "回放可用"))
       }
     }
@@ -127,11 +127,11 @@ func visit(_ e: AXUIElement, _ depth: Int = 0, _ allowed: Bool = false) {
     if url.path == "/livingroom" {
       let title = attr(e, "AXTitle") as? String ?? ""
       if let part = title.range(
-        of: "^(机器学习|操作系统)\\s*\\d{4}-\\d{2}-\\d{2}", options: .regularExpression)
+        of: "^(机器学习|操作系统|计算机数学基础[IⅠ1]?|数学分析)\\s*\\d{4}-\\d{2}-\\d{2}", options: .regularExpression)
       {
         let item = String(title[part])
         result.append(
-          Lesson(name: String(item.prefix(4)), day: String(item.suffix(10)), status: "播放器已打开"))
+          Lesson(name: String(item.dropLast(10)).trimmingCharacters(in:.whitespaces), day: String(item.suffix(10)), status: "播放器已打开"))
       }
       return
     }

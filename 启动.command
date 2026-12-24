@@ -13,6 +13,9 @@ fi
 if [[ ! -x .local/vision || server/vision.swift -nt .local/vision ]]; then
  swiftc server/vision.swift -o .local/vision || echo '本机无法编译 OCR，仍可导入字幕文件。'
 fi
+if [[ ! -x .local/book || server/book.swift -nt .local/book ]]; then
+ swiftc -O server/book.swift -o .local/book || echo "无法批量识别扫描版教材"
+fi
 if [[ ! -x .local/timetable || server/timetable.swift -nt .local/timetable ]]; then
  swiftc server/timetable.swift -o .local/timetable || echo '无法读取课表，仍可手动选择日期。'
 fi

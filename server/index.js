@@ -1,3 +1,22 @@
+import { inventory, issue, deliver, receive } from "./packages.js";
+import { semester, paired, offer } from "./semester.js";
+import {
+  watchInboxes,
+  jobStatus,
+  watchPreviews,
+  previewDir,
+} from "./ingest.js";
+import { prepare, nearest } from "./vectors.js";
+import { settings, verifyModel } from "./model.js";
+import { restore, recognize } from "./scan.js";
+import { concept } from "./agent.js";
+import {
+  streamFile,
+  studioDir,
+  bundle,
+  studioAsset,
+  addStudyData,
+} from "./studio.js";
 import { batch, media, frameDir } from "./batch.js";
 import { available as speech, transcribe } from "./speech.js";
 import { promisify } from "node:util";
@@ -34,9 +53,10 @@ if (!fs.existsSync(registry)) {
   save(db(spaces[0]), demo().state);
   save(registry, spaces);
 }
-const supported = /\.(pdf|pptx|md|txt|vtt|srt)$/i;
+const supported = /\.(pdf|pptx|docx|md|txt|vtt|srt|png|jpe?g|webp)$/i;
 const cache = new Map(),
   hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 20);
+const recorded = new Map();
 const running = new Map();
 async function index(s) {
   if (running.has(s.id)) return running.get(s.id);
@@ -64,10 +84,19 @@ async function scan(s) {
         const key = hash(file + ":" + stat.mtimeMs + ":" + stat.size);
         if (!cache.has(key)) {
           const ext = path.extname(file).slice(1).toLowerCase();
-          const entry = path.join(home, "index", "v3-" + key + ".json");
+          const entry = path.join(home, "index", "v4-" + key + ".json");
           const pages =
             read(entry, null) ||
-            (await parse(await fs.promises.readFile(file), ext));
+            (/^(png|jpe?g|webp)$/.test(ext)
+              ? [
+                  concept(
+                    fs.existsSync(vision)
+                      ? await ocr(await fs.promises.readFile(file))
+                      : "",
+                    path.parse(file).name,
+                  ),
+                ]
+              : await parse(await fs.promises.readFile(file), ext));
           if (!fs.existsSync(entry)) save(entry, pages);
           if (!pages.length) throw Error("没有可读取的内容");
           cache.set(key, {
@@ -75,8 +104,10 @@ async function scan(s) {
             ext,
             pages,
             file,
+            key,
             created: stat.mtimeMs,
           });
+          if (ext === "pdf") restore(cache.get(key), scanPath(key));
         }
         const course =
           root === archive(s)
@@ -91,16 +122,27 @@ async function scan(s) {
     }
   }
   await walk(s.root);
-  if (fs.existsSync(archive(s))) {
-    await walk(archive(s));
+  const recordings = new Map();
+  const preview = previewDir(home, s.id);
+  const titles = new Set();
+  for (const folder of [archive(s), preview]) {
+    if (!fs.existsSync(folder)) continue;
+    if (folder !== preview) await walk(folder);
     for (const name of fs
-      .readdirSync(archive(s))
-      .filter((n) => n.endsWith(".lesson.json"))) {
-      const file = path.join(archive(s), name);
+      .readdirSync(folder)
+      .filter((n) =>
+        n.endsWith(folder === preview ? ".json" : ".lesson.json"),
+      )) {
+      const file = path.join(folder, name);
       try {
         const stat = fs.statSync(file);
         if (!cache.has(file)) {
           const info = read(file, null);
+          if (info.preview && titles.has(info.original)) continue;
+          if (info.automatic && info.details?.cues)
+            recorded.set(file, {
+              rows: info.details.cues.map((c) => [c.time, c.end, c.text]),
+            });
           const pages = info.chapters.map((c) => ({
             title: c.title,
             stamp: c.start,
@@ -122,26 +164,49 @@ async function scan(s) {
             answer: c.note || c.transcript?.slice(0, 300) || c.pageLabel,
           }));
           cache.set(file, {
+            recording: !!info.recording,
+            mediaExt: ["m4a", "mp4", "mp3", "mov", "m4v", "wav"].includes(
+              info.mediaExt,
+            )
+              ? info.mediaExt
+              : "m4a",
+            room: info.room,
+            compact: !!info.compact,
+            preview: !!info.preview,
+            original: info.original,
             name: info.title,
             course: "课堂回放",
             ext: "lesson",
-            id: hash(s.id + file),
+            id: hash(
+              s.id + (info.compact ? info.original || info.title : file),
+            ),
             created: stat.mtimeMs,
             pages,
-            base: name.slice(0, -12),
+            base: info.preview ? undefined : name.slice(0, -12),
           });
         }
-        docs.push(cache.get(file));
+        const doc = cache.get(file);
+        if (doc.preview && titles.has(doc.original)) continue;
+        if (recorded.has(file)) recordings.set(doc.id, recorded.get(file));
+        titles.add(doc.name);
+        docs.push(doc);
       } catch (e) {
         errors.push("回放索引读取失败 " + name);
       }
     }
   }
+  addStudyData(docs, bundle(studioDir(home, s.id)));
   if (s.id !== "demo")
     docs.sort((a, b) =>
       a.name.localeCompare(b.name, "zh-CN", { numeric: true }),
     );
-  return { docs, errors };
+  const studio = bundle(studioDir(home, s.id));
+  const vectors = prepare(home, s.id, docs, read(db(s), {}), {
+    ...studio,
+    lessons: studio?.lessons || [],
+    recordings,
+  });
+  return { docs, errors, vectors };
 }
 const vision = path.resolve(".local/vision");
 function ocr(bytes) {
@@ -177,18 +242,36 @@ function send(res, file) {
   );
   fs.createReadStream(file).pipe(res);
 }
-const model =
+const scanPath = (key) => path.join(home, "index", key + ".ocr");
+const modelPath = path.join(home, "assistant.json");
+const defaultModel =
   process.env.MODEL_URL || process.env.MODEL_KEY
     ? process.env.MODEL_NAME || "gpt-4.1-mini"
     : "";
+let assistant = read(
+  modelPath,
+  defaultModel
+    ? {
+        name: defaultModel,
+        base: process.env.MODEL_URL || "https://api.openai.com/v1",
+        key: process.env.MODEL_KEY || "",
+      }
+    : {},
+);
 http
   .createServer(async (req, res) => {
     try {
       const host = req.headers.host;
+      const bridge =
+        req.url === "/api/course-bridge" &&
+        req.method === "POST" &&
+        paired(home, req);
       if (
         !["127.0.0.1:" + port, "localhost:" + port].includes(host) ||
-        req.headers["sec-fetch-site"] === "cross-site" ||
-        (req.headers.origin && req.headers.origin !== "http://" + host)
+        (!bridge && req.headers["sec-fetch-site"] === "cross-site") ||
+        (!bridge &&
+          req.headers.origin &&
+          req.headers.origin !== "http://" + host)
       )
         throw Error("仅允许本机同源访问");
       res.setHeader("X-Content-Type-Options", "nosniff");
@@ -212,7 +295,39 @@ http
       };
       if (req.method === "POST" && req.headers["x-study"] !== "1")
         throw Error("请求无效");
+      if (route === "/api/share/download" && req.method === "GET")
+        return await deliver(query.get("ticket"), res);
+      if (
+        ["/api/share/preview", "/api/share/import"].includes(route) &&
+        req.method === "POST"
+      ) {
+        const preview = route.endsWith("preview");
+        const result = await receive(req, home, preview);
+        if (preview) return json(result);
+        const { space, state, cleanup } = result;
+        try {
+          save(db(space), state);
+          save(registry, [...spaces, space]);
+          spaces.push(space);
+        } catch (e) {
+          cleanup();
+          fs.rmSync(db(space), { force: true });
+          throw e;
+        }
+        return json({ id: space.id });
+      }
       const space = spaces.find((x) => x.id === query.get("space"));
+      if (space && (req.method === "GET" || req.method === "HEAD")) {
+        const dir = studioDir(home, space.id);
+        if (route === "/api/studio") {
+          const data = bundle(dir);
+          if (!data) return json(null);
+          const { cards, ...info } = data;
+          return json(info);
+        }
+        if (route === "/api/studio/asset")
+          return studioAsset(req, res, dir, query.get("key"));
+      }
       if (space && route === "/api/batch" && req.method === "POST") {
         if (!speech || !fs.existsSync(media)) throw Error("未启用本地整节转写");
         return await batch(req, res, url, home, space.id);
@@ -240,6 +355,46 @@ http
         post && req.headers["content-type"] === "application/json"
           ? JSON.parse(bytes.toString())
           : {};
+      if (bridge && body.action === "offer")
+        return json(
+          await offer(
+            home,
+            spaces.find((s) => s.name === body.course),
+            body,
+          ),
+        );
+      if (
+        bridge &&
+        [
+          "catalog",
+          "heartbeat",
+          "offset",
+          "chunk",
+          "subtitles",
+          "fail",
+        ].includes(body.action)
+      )
+        return json(
+          semester(
+            home,
+            spaces.find((s) => s.name === body.course),
+            body,
+          ),
+        );
+      if (
+        route === "/api/semester" &&
+        space &&
+        post &&
+        ["sync", "pause", "status"].includes(body.action)
+      )
+        return json(semester(home, space, body));
+      if (route === "/api/model" && post) {
+        const config = settings(body, assistant);
+        if (body.test) return json({ message: await verifyModel(config) });
+        save(modelPath, config);
+        assistant = config;
+        return json({ ok: true });
+      }
       if (route === "/api/spaces") {
         if (post) {
           const id = randomUUID(),
@@ -260,12 +415,19 @@ http
           save(registry, spaces);
         }
         return json({
-          spaces,
-          model,
+          spaces: spaces.map((s) => ({
+            ...s,
+            studio: !!bundle(studioDir(home, s.id)),
+          })),
+          model: assistant.name || "",
+          modelBase: assistant.base || "",
+          hasKey: !!assistant.key,
+          book: fs.existsSync(".local/book"),
           osCourse: process.env.OS_COURSE_URL || "",
           speech,
           batch: speech && fs.existsSync(media),
           timetable: fs.existsSync(".local/timetable"),
+          sharing: true,
           vision: fs.existsSync(vision),
         });
       }
@@ -338,31 +500,102 @@ http
             e.code === "EEXIST" ? name + " 已存在，请更名后重试" : e.message,
           );
         }
-        return json({});
+        return json({ id: hash(s.id + path.join(s.root, name)) });
       }
       if (route === "/api/ocr" && post) return json({ text: await ocr(bytes) });
-      if (route === "/api/ask" && post && model)
-        return json({ text: await tutor(body.prompt, body.history) });
-      const { docs, errors } = await index(s);
+      if (route === "/api/ask" && post && assistant.name)
+        return json({
+          text: await tutor(
+            body.prompt,
+            body.history,
+            assistant,
+            body.brief ? 250 : 2400,
+          ),
+        });
+      if (route === "/api/inbox") return json(jobStatus(home, s.id));
+      const { docs, errors, vectors } = await index(s);
+      if (
+        route === "/api/share/files" ||
+        (route === "/api/share/export" && post)
+      ) {
+        const rows = inventory(home, s, docs, read(db(s), {}));
+        if (route === "/api/share/files")
+          return json(rows.map(({ file, doc, refs, ...info }) => info));
+        return json(issue(rows, body.ids, body.pack));
+      }
+      if (route === "/api/recording") {
+        const doc = docs.find((d) => d.id === query.get("id") && d.recording);
+        if (doc)
+          return streamFile(
+            req,
+            res,
+            path.join(archive(s), doc.base + "." + doc.mediaExt),
+            {
+              mp4: "video/mp4",
+              m4v: "video/mp4",
+              mov: "video/quicktime",
+              mp3: "audio/mpeg",
+              wav: "audio/wav",
+            }[doc.mediaExt] || "audio/mp4",
+          );
+      }
+      if (route === "/api/semantic" && post) {
+        const q = String(body.q || "").slice(0, 320);
+        const hits = await nearest(vectors, q);
+        return json({
+          hits,
+          count: vectors?.count || 0,
+          total: vectors?.parts.length || 0,
+          enabled: !!vectors && !vectors.failed,
+        });
+      }
+      if (route === "/api/recognize" && post) {
+        const doc = docs.find(
+          (x) => x.id === body.id && x.ext === "pdf" && x.file,
+        );
+        if (!doc || !fs.existsSync(".local/book"))
+          throw Error("无法识别该文件");
+        recognize(cache.get(doc.key), scanPath(doc.key));
+        return json({ ok: true });
+      }
       if (route === "/api/file") {
         const doc = docs.find(
-          (x) => x.id === query.get("id") && x.ext === "pdf",
+          (x) =>
+            x.id === query.get("id") &&
+            x.file &&
+            /^(pdf|png|jpe?g|webp)$/.test(x.ext),
         );
-        if (doc) return send(res, doc.file);
+        if (doc)
+          return streamFile(
+            req,
+            res,
+            doc.file,
+            doc.ext === "pdf"
+              ? "application/pdf"
+              : "image/" + (doc.ext === "jpg" ? "jpeg" : doc.ext),
+          );
       }
       if (route === "/api/docs") {
         const version = hash(
-          JSON.stringify(docs.map((x) => [x.id, x.created])) +
-            JSON.stringify(errors),
+          JSON.stringify(
+            docs.map((x) => [
+              x.id,
+              x.created,
+              x.scanning,
+              x.scanError,
+              x.pages.filter((p) => p.ocrDone).length,
+            ]),
+          ) + JSON.stringify(errors),
         );
         return json(
           version === query.get("version")
             ? { version }
-            : { docs: docs.map(({ file, ...d }) => d), errors, version },
+            : { docs: docs.map(({ file, key, ...d }) => d), errors, version },
         );
       }
       throw Error("接口不可用");
     } catch (e) {
+      if (res.headersSent || res.destroyed) return res.destroy();
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: e.message }));
     }
@@ -370,3 +603,7 @@ http
   .listen(port, "127.0.0.1", () =>
     console.log("SOS Class  http://127.0.0.1:" + port),
   );
+
+watchInboxes(home, spaces, index, (s) => read(db(s), {}));
+
+watchPreviews(home, spaces, index, (s) => read(db(s), {}));
