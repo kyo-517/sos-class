@@ -40,9 +40,9 @@ export function knowledgeRevision(all: Item[]) {
       [x.key, x.title, x.formula.join("¦"), x.d.created, x.stamp].join(":"),
     )
     .join("|");
-  // v15 removes remaining book-matter and OCR title artifacts.
+  // v17 requires the concept itself to be the grammatical subject.
   // The prefix changes the revision so polluted legacy graphs rebuild once.
-  return "v15-" + hash(raw) + ":" + all.length;
+  return "v17-" + hash(raw) + ":" + all.length;
 }
 
 function cleanTitle(raw: string) {
@@ -196,6 +196,216 @@ function summaryOf(item: Item, fallback: string, title = "") {
   );
 }
 
+function conceptBase(title: string) {
+  const chinese =
+    title.match(/[\u3400-\u9fff][\u3400-\u9fffA-Za-z0-9 ]*/)?.[0]?.trim() ||
+    title;
+  const base = chinese
+    .replace(
+      /(?:的)?(?:基本)?(?:概念|定义|定义与表示|原理|机制|特点|性质|分类|方法|算法|模型|技术)$/,
+      "",
+    )
+    .replace(/[·•].*$/, "")
+    .trim();
+  return base.length >= 2 ? base : chinese;
+}
+
+function localExplanation(node: KnowledgeNode, all: Item[], state: State) {
+  const base = conceptBase(node.title);
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const subjectPredicate = new RegExp(
+    `^(?:所谓)?${escaped}(?:[：:，,\\s]*(?:是|指|定义为|称为|包括|由|用于|负责|主要|通常)|(?:是指|指的是|是|指|包括|由|用于|负责|主要|通常))`,
+    "i",
+  );
+  const definition =
+    /^(?:所谓|在.{0,16}中)?[^，。；]{0,24}(?:是指|指的是|定义为|称为|是一种|是一个|是[^，。]{2,}|由[^，。]{2,}(?:组成|构成)|包括[^，。]{2,}|用于[^，。]{2,}|用来[^，。]{2,})/;
+  const roleScore = (item: Item) => {
+    const r = role(item.d, state);
+    return r === "教材" ? 4 : r === "课件" ? 3 : r === "补充资料" ? 2 : 0;
+  };
+  const candidates = all
+    .filter((item) => {
+      const r = role(item.d, state);
+      return (
+        roleScore(item) > 0 &&
+        !isScope(r) &&
+        r !== "仅阅读" &&
+        !omitted(state, item.d, item.i) &&
+        !/实验|自测|答案|解析|guidance|课程标准|教学大纲/i.test(
+          item.d.name + " " + item.d.course,
+        )
+      );
+    })
+    .flatMap((item) =>
+      item.text
+        .split(/[\n。；;！？!?]/)
+        .map((sentence) =>
+          sentence
+            .replace(/^[•·▪◦*-]\s*/, "")
+            .replace(/\s+/g, " ")
+            .trim(),
+        )
+        .filter((sentence) => {
+          if (sentence.length < 14 || sentence.length > 170) return false;
+          if (
+            !sentence.includes(base) &&
+            !normalize(sentence).includes(normalize(base))
+          )
+            return false;
+          if (
+            /[=≈≠≤≥∑∫√]|�|^(?:问题|思考|练习|例\s*\d|如图|如下)/.test(sentence)
+          )
+            return false;
+          if (!subjectPredicate.test(sentence)) return false;
+          if (
+            (sentence.match(/[（(]/g) || []).length !==
+            (sentence.match(/[）)]/g) || []).length
+          )
+            return false;
+          return true;
+        })
+        .map((sentence) => {
+          const score =
+            roleScore(item) +
+            (definition.test(sentence) ? 6 : 0) +
+            (sentence.startsWith(base) ? 2 : 0) +
+            (/组成|作用|功能|特点|区别|目的|过程/.test(sentence) ? 1 : 0) -
+            (sentence.length > 120 ? 1 : 0);
+          return { sentence, key: item.key, score };
+        }),
+    )
+    .filter((row) => row.score >= 7)
+    .sort((a, b) => b.score - a.score);
+  const chosen: typeof candidates = [];
+  for (const row of candidates) {
+    if (chosen.some((x) => x.sentence === row.sentence || x.key === row.key))
+      continue;
+    chosen.push(row);
+    if (chosen.length >= 2) break;
+  }
+  return chosen;
+}
+
+export function knowledgeEvidence(
+  node: KnowledgeNode,
+  all: Item[],
+  state: State,
+) {
+  const base = conceptBase(node.title);
+  const extra = base
+    .split(/[\s与和及]+/)
+    .map((term) => term.replace(/[的是了与和及]/g, ""))
+    .filter((term) => term.length >= 2 && term !== base);
+  const terms = [base, ...extra];
+  const sourceRefs = new Set(node.refs);
+  const sourceDocs = new Set(node.refs.map((key) => key.split(":")[0]));
+  const rows = all
+    .flatMap((item) => {
+      const r = role(item.d, state);
+      const replay =
+        ["lesson", "vtt", "srt"].includes(item.d.ext) || r === "课堂回放";
+      if (
+        omitted(state, item.d, item.i) ||
+        /实验|自测|答案|解析|guidance/i.test(
+          item.d.name + " " + item.d.course,
+        ) ||
+        (!["教材", "课件", "补充资料"].includes(r) && !replay)
+      )
+        return [];
+      const compact = (replay ? item.transcript || item.text : item.text)
+        .replace(/\s+/g, " ")
+        .trim();
+      const matched = terms.filter((term) => compact.includes(term));
+      if (!matched.length) return [];
+      const focus = matched.sort((a, b) => b.length - a.length)[0];
+      let bestAt = compact.indexOf(focus),
+        bestContext = "",
+        bestContextScore = -1;
+      for (const match of compact.matchAll(
+        new RegExp(focus.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+      )) {
+        const at = match.index || 0;
+        const context = compact.slice(Math.max(0, at - 80), at + 180);
+        const contextScore =
+          (/是指|指的是|定义为|称为|是.{1,16}(?:过程|系统|程序|单位|集合|方法)|由.{1,20}(?:组成|构成)|包括|用于|用来|负责|理解为|相当于/.test(
+            context,
+          )
+            ? 6
+            : 0) +
+          (replay &&
+          /就是说|什么叫|所谓|比如说|举个例子|也就是说|可以理解/.test(context)
+            ? 3
+            : 0);
+        if (contextScore > bestContextScore) {
+          bestAt = at;
+          bestContext = context;
+          bestContextScore = contextScore;
+        }
+      }
+      const neighborhood = bestContext;
+      const roleWeight =
+        r === "教材" ? 6 : r === "课件" ? 5 : r === "补充资料" ? 3 : 3;
+      const score =
+        roleWeight +
+        matched.length +
+        (item.title.includes(base) ||
+        matched.some((term) => item.title.includes(term))
+          ? 5
+          : 0) +
+        (sourceRefs.has(item.key) ? 12 : 0) +
+        (sourceDocs.has(item.d.id) ? 3 : 0) +
+        bestContextScore +
+        (/是指|指的是|定义为|称为|是.{1,16}(?:过程|系统|程序|单位|集合|方法)|由.{1,20}(?:组成|构成)|包括|用于|用来|负责/.test(
+          neighborhood,
+        )
+          ? 5
+          : 0) -
+        (/\b(?:class|void|unsigned|bool|return|struct)\b|::|#include/.test(
+          compact,
+        )
+          ? 6
+          : 0);
+      const excerpt = compact
+        .slice(Math.max(0, bestAt - 120), Math.max(0, bestAt) + 330)
+        .trim();
+      return [
+        {
+          item,
+          score,
+          excerpt,
+          kind: replay ? ("replay" as const) : ("material" as const),
+        },
+      ];
+    })
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.item.i - b.item.i);
+  const unique = rows.filter(
+    (row, index, rows) =>
+      rows.findIndex((x) => x.item.d.id === row.item.d.id) === index,
+  );
+  const materials = unique.filter((row) => row.kind === "material").slice(0, 4);
+  const replays = unique.filter((row) => row.kind === "replay").slice(0, 3);
+  return [...materials, ...replays]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6);
+}
+
+export function explanationPrompt(
+  node: KnowledgeNode,
+  evidence: ReturnType<typeof knowledgeEvidence>,
+) {
+  return [
+    "你是课程学习助教。请根据下面同课程课件/教材摘录和老师课堂口述，为知识点生成准确、易懂的复习解释。",
+    "要求：用2到5句中文；先说明它是什么或解决什么问题，再说明组成、条件、过程或作用。课件和教材用于定义与约束；标为“课堂口述”的摘录用于补充老师的直观解释、因果过程和例子。课堂口述是自动转写，有口头语、断句错误和同音错字，请理解含义后用自己的话清楚转述，不照抄“呃、啊、就是说”等填充词，不把转写错字当术语。两类证据冲突时以课件/教材为准。只使用摘录中有依据的内容，不编造公式；摘录不足时明确说明缺哪部分。",
+    `知识点：${node.title}`,
+    ...evidence.map(
+      (row, i) =>
+        `[${i + 1}] ${row.kind === "replay" ? "课堂口述（自动转写，可概括，不逐字引用）" : "课件/教材"} · ${row.item.d.name}${row.item.stamp ? " " + row.item.stamp : " 第" + (row.item.i + 1) + "页"}：${row.excerpt}`,
+    ),
+    "只返回解释正文。",
+  ].join("\n\n");
+}
+
 function usableItems(all: Item[], state: State) {
   const visible = all.filter(
     (x) =>
@@ -333,15 +543,19 @@ export function buildKnowledgeGraph(
       ].slice(0, 100);
     } else if (nodes.filter((x) => x.kind !== "formula").length < 120) {
       const kind = nodeKind(title);
+      const extractedSummary = summaryOf(
+        item,
+        item.d.name + " · 第 " + (item.i + 1) + " 页",
+        title,
+      );
       node = {
         id: "c" + hash(normalized),
         kind,
         title,
-        summary: summaryOf(
-          item,
-          item.d.name + " · 第 " + (item.i + 1) + " 页",
-          title,
-        ),
+        summary: extractedSummary,
+        summaryOrigin: extractedSummary.startsWith("暂无可靠")
+          ? undefined
+          : "source-definition",
         refs: [item.key],
         keywords: [
           ...new Set([
@@ -499,6 +713,28 @@ export function buildKnowledgeGraph(
   )) {
     const target = byId.get(id);
     if (target && title.trim()) target.title = title.trim().slice(0, 80);
+  }
+
+  for (const repair of state.agent?.explanationRepairs?.entries || []) {
+    const target = byId.get(repair.nodeId);
+    if (!target) continue;
+    target.summary = repair.summary;
+    target.summaryOrigin = "model-rag";
+    target.summaryEvidence = [...repair.evidence];
+    target.refs = [...new Set([...target.refs, ...repair.evidence])];
+  }
+
+  for (const node of nodes) {
+    if (node.kind === "formula" || node.summaryOrigin) continue;
+    const evidence = localExplanation(node, all, state);
+    if (!evidence.length) continue;
+    node.summary = evidence.map((row) => row.sentence).join(" ");
+    node.summaryOrigin = "local-extract";
+    node.summaryEvidence = [...new Set(evidence.map((row) => row.key))];
+    node.refs = [...new Set([...node.refs, ...node.summaryEvidence])];
+    node.keywords = [
+      ...new Set([...node.keywords, ...keywordsOf(node.summary)]),
+    ].slice(0, 100);
   }
 
   for (const repair of state.agent?.conceptRepairs?.entries || []) {

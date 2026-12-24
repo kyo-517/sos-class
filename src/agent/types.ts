@@ -66,6 +66,8 @@ export type KnowledgeNode = {
   kind: KnowledgeNodeKind;
   title: string;
   summary: string;
+  summaryOrigin?: "source-definition" | "local-extract" | "model-rag" | "web";
+  summaryEvidence?: string[];
   formula?: string;
   symbols?: string[];
   cue?: string;
@@ -205,6 +207,15 @@ export type AgentState = {
     }[];
   };
   knowledgeNameRepairs?: Record<string, string>;
+  explanationRepairs?: {
+    version: 1;
+    entries: {
+      nodeId: string;
+      summary: string;
+      evidence: string[];
+      generatedAt: number;
+    }[];
+  };
 };
 
 export type LearningProfile = {

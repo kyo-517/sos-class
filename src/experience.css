@@ -726,6 +726,7 @@ header {
 .knowledgeDetail{grid-column:auto;position:sticky;top:18px;min-height:610px;padding:23px}
 .knowledgeDetail h3{margin:20px 0 6px;font-size:12px;color:#4c6086;letter-spacing:.03em}
 .knowledgeExplanation{font-size:14px!important;line-height:1.85!important;color:#465873!important;white-space:pre-line}
+.summaryOrigin{display:inline-block;margin-left:7px;padding:2px 7px;border-radius:999px;border:0;background:#e6f6f1;color:#187463;font-size:9px;font-weight:700;letter-spacing:0;vertical-align:2px}
 .knowledgeRawFormula{display:block;margin:9px 0 0;padding:7px 9px;background:#ffffffb8;border:1px solid #eedfc8;color:#796446;font-size:11px;white-space:pre-wrap}
 .knowledgeRelation-insight{margin:10px 0 14px;padding:11px 13px;border-radius:11px;background:#f7f9fd;color:#5b6b84;font-size:12px;line-height:1.7}
 @media(max-width:1050px){.knowledgeLayout{grid-template-columns:1fr}.knowledgeDetail{position:static;min-height:0}.knowledgeCanvas{height:520px}}
@@ -754,3 +755,8 @@ header {
 .webQueryField>span{color:#4c6084;font-size:10px;font-weight:700}
 .webQueryField input{margin:0;background:#fff;font-size:12px}
 .webQueryField small{font-size:9px}
+.localExplainBox{margin:15px 0;padding:13px;border:1px solid #cfe7df;border-radius:13px;background:#f2fbf8}
+.localExplainBox>div:first-child{display:grid;gap:3px;margin-bottom:9px}
+.localExplainBox b{font-size:12px;color:#25685d}
+.localExplainBox small{font-size:10px;line-height:1.6;color:#698078}
+.localExplainBox>p{margin:9px 0 0;color:#9a4b59;font-size:11px;line-height:1.6}

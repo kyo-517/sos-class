@@ -21,7 +21,9 @@ import { MathFormula, MathText } from "./MathFormula";
 import {
   buildKnowledgeGraph,
   enhanceKnowledgeGraph,
+  explanationPrompt,
   knowledgeEdgeLabel,
+  knowledgeEvidence,
   knowledgeRevision,
 } from "./agent/knowledge";
 import { headings, omitted, atPage, role, isScope } from "./exam";
@@ -840,6 +842,8 @@ export function MapView() {
     [editingName, setEditingName] = useState(false),
     [nameDraft, setNameDraft] = useState(""),
     [webQuery, setWebQuery] = useState(""),
+    [explaining, setExplaining] = useState(false),
+    [explainError, setExplainError] = useState(""),
     [webRepair, setWebRepair] = useState<{
       nodeId: string;
       loading: boolean;
@@ -980,6 +984,75 @@ export function MapView() {
     }));
     setWebQuery(title);
     setEditingName(false);
+  }
+  async function generateFromKnowledge() {
+    if (!node || explaining) return;
+    const target = node;
+    const evidence = knowledgeEvidence(target, a.all, a.state);
+    if (!evidence.length) {
+      setExplainError(
+        "本机资料中没有找到足够相关的原文，无法生成有依据的解释。",
+      );
+      return;
+    }
+    setExplaining(true);
+    setExplainError("");
+    try {
+      const { text } = await api("ask?space=" + a.id, {
+        prompt: explanationPrompt(target, evidence),
+        history: [],
+        brief: false,
+      });
+      const summary = String(text || "")
+        .replaceAll("**", "")
+        .trim();
+      if (summary.length < 18 || /资料中的可靠依据不足/.test(summary))
+        throw Error("本机摘录不足以生成可靠解释");
+      const evidenceKeys = evidence.map((row) => row.item.key);
+      const generatedAt = Date.now();
+      a.update((state) => ({
+        ...state,
+        agent: {
+          ...state.agent,
+          knowledge: state.agent?.knowledge && {
+            ...state.agent.knowledge,
+            nodes: state.agent.knowledge.nodes.map((item) =>
+              item.id === target.id
+                ? {
+                    ...item,
+                    summary,
+                    summaryOrigin: "model-rag" as const,
+                    summaryEvidence: evidenceKeys,
+                    refs: [...new Set([...item.refs, ...evidenceKeys])],
+                  }
+                : item,
+            ),
+          },
+          explanationRepairs: {
+            version: 1 as const,
+            entries: [
+              ...(state.agent?.explanationRepairs?.entries || []).filter(
+                (entry) => entry.nodeId !== target.id,
+              ),
+              {
+                nodeId: target.id,
+                summary,
+                evidence: evidenceKeys,
+                generatedAt,
+              },
+            ],
+          },
+        },
+      }));
+    } catch (error: any) {
+      setExplainError(
+        /未返回|返回文本|不足以/.test(error.message)
+          ? "模型本次未返回可用解释，已保留当前内容；可稍后重试或使用联网补全。"
+          : error.message,
+      );
+    } finally {
+      setExplaining(false);
+    }
   }
   function acceptWebFormula(candidate: any) {
     if (!node) return;
@@ -1578,8 +1651,34 @@ export function MapView() {
                 <small>用于回忆，不是课件原文；结论以来源页为准。</small>
               </div>
             )}
-            <h3>这是什么</h3>
-            <p className="knowledgeExplanation">{node.summary}</p>
+            <h3>
+              这是什么
+              {node.summaryOrigin === "local-extract" && (
+                <span className="summaryOrigin">根据本机教材与课件整理</span>
+              )}
+              {node.summaryOrigin === "model-rag" && (
+                <span className="summaryOrigin">Agent 根据本机资料生成</span>
+              )}
+            </h3>
+            <p className="knowledgeExplanation">
+              {node.summary.replaceAll("**", "")}
+            </p>
+            <div className="localExplainBox">
+              <div>
+                <b>还不理解？让 Agent 根据本机资料生成解释</b>
+                <small>
+                  检索同课程课件、教材和相关课堂口述，再生成易懂解释；不把整份资料上传到外部网站。选中的摘录会交给你当前配置的模型分析。
+                </small>
+              </div>
+              <button
+                className="btn soft"
+                disabled={explaining}
+                onClick={generateFromKnowledge}
+              >
+                {explaining ? "正在检索资料并生成…" : "根据知识库生成解释"}
+              </button>
+              {explainError && <p>{explainError}</p>}
+            </div>
             <div className="webRepairBox">
               <div>
                 <b>联网补全知识点与公式</b>

@@ -883,7 +883,7 @@ test("knowledge graph excludes generated quizzes and question-like caption title
     graph.nodes.map((x) => x.title),
     ["进程同步与互斥", "最佳适应算法"],
   );
-  assert.ok(graph.revision.startsWith("v15-"));
+  assert.ok(graph.revision.startsWith("v17-"));
 });
 
 test("confirmed web concepts and formulas survive graph rebuild with external provenance", () => {
@@ -902,6 +902,17 @@ test("confirmed web concepts and formulas survive graph rebuild with external pr
     ...base,
     agent: {
       knowledgeNameRepairs: { [parent.id]: "Taylor 定理" },
+      explanationRepairs: {
+        version: 1,
+        entries: [
+          {
+            nodeId: parent.id,
+            summary: "Taylor 定理用多项式逼近可微函数，并给出余项。",
+            evidence: ["math:0"],
+            generatedAt: 12,
+          },
+        ],
+      },
       conceptRepairs: {
         version: 1,
         entries: [
@@ -942,6 +953,14 @@ test("confirmed web concepts and formulas survive graph rebuild with external pr
     "Taylor 定理",
   );
   assert.equal(
+    rebuilt.nodes.find((x) => x.id === parent.id).summaryOrigin,
+    "model-rag",
+  );
+  assert.match(
+    rebuilt.nodes.find((x) => x.id === parent.id).summary,
+    /多项式逼近/,
+  );
+  assert.equal(
     rebuilt.nodes.find((x) => x.id === "web-concept-parent").externalSource
       .provider,
     "公开资料",
@@ -958,4 +977,23 @@ test("confirmed web concepts and formulas survive graph rebuild with external pr
         x.source === "agent",
     ),
   );
+});
+
+test("missing explanations are synthesized only from grounded same-course sentences", () => {
+  const docs = [
+    doc("os", "操作系统课件", [
+      { title: "进程的基本概念", text: "第三章 进程管理 本章安排" },
+      {
+        title: "进程的定义",
+        text: "进程是程序的一次执行过程，也是系统进行资源分配和调度的基本单位。",
+      },
+    ]),
+  ];
+  const state = { ...empty, exam: { roles: { os: "课件" } } };
+  const graph = buildKnowledgeGraph(items(docs, state), state);
+  const node = graph.nodes.find((x) => x.title === "进程的基本概念");
+  assert.equal(node.summaryOrigin, "local-extract");
+  assert.match(node.summary, /进程是程序的一次执行过程/);
+  assert.ok(node.summaryEvidence.includes("os:1"));
+  assert.ok(node.refs.includes("os:1"));
 });
