@@ -57,6 +57,8 @@ export type Mark = {
   answer?: string;
 };
 export type Message = {
+  retrieval?: string;
+  outline?: import("./context.ts").Branch[];
   local?: boolean;
   user?: boolean;
   text: string;

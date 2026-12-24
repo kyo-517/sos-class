@@ -274,14 +274,21 @@ export function watchInboxes(home, spaces, index, stateFor) {
       const root = inbox(home, s.id);
       fs.mkdirSync(root, { recursive: true, mode: 0o700 });
       const extra = routes[s.id];
+      const optional = extra?.directory || extra?.pausedDirectory;
       const staging = path.join(home, "staging", s.id);
       for (const dir of new Set([
         root,
         staging,
-        ...(extra?.directory ? [extra.directory] : []),
+        ...(optional ? [optional] : []),
       ])) {
         if (!fs.existsSync(dir)) continue;
-        for (const name of fs.readdirSync(dir)) {
+        let entries;
+        try {
+          entries = fs.readdirSync(dir);
+        } catch {
+          continue;
+        }
+        for (const name of entries) {
           if (
             !formats.test(name) ||
             name.startsWith(".") ||
@@ -289,7 +296,8 @@ export function watchInboxes(home, spaces, index, stateFor) {
           )
             continue;
           const file = path.join(dir, name);
-          const st = fs.lstatSync(file);
+          const st = fs.lstatSync(file, { throwIfNoEntry: false });
+          if (!st) continue;
           if (!st.isFile() || !st.size || st.size > 10 * 1024 ** 3) continue;
           const version = st.size + "-" + st.mtimeMs;
           if (seen.get(file) !== version) {

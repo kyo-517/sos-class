@@ -70,7 +70,7 @@ def package(target):
     entry = "Start.sh" if target.startswith("linux") else launcher
     copy("tools/portable/"+launcher, entry)
     (stage / entry).chmod(0o755)
-    for mod in ["core","share","hybrid","retrieve","exam","chapters","replay"]:
+    for mod in ["core","share","context","hybrid","retrieve","exam","chapters","replay"]:
         copy("src/"+mod+".ts")
     for folder, suffixes in [("server",{".js",".py",".swift",".sh"}),("extension",{".json",".html",".js",".css"})]:
         for f in Path(folder).iterdir():

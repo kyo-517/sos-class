@@ -1,3 +1,4 @@
+import { backfill, queryPlan, type Branch } from "./context";
 import { semesterAction, summary, supportedCourse } from "./Semester";
 import { semantic } from "./hybrid";
 import { stamp, readTime } from "./replay";
@@ -85,6 +86,57 @@ function Answer({
   );
 }
 
+function SourceTree({
+  rows,
+  refs,
+  open,
+}: {
+  rows: Branch[];
+  refs: (Item | undefined)[];
+  open: (x: Item) => void;
+}) {
+  const groups: { root: Branch; children: Branch[] }[] = [];
+  for (const row of rows) {
+    if (!row.depth || !groups.length) groups.push({ root: row, children: [] });
+    else groups.at(-1)!.children.push(row);
+  }
+  function link(r: Branch) {
+    const dest = refs.find((x) => x?.key === r.key);
+    return (
+      <button
+        className={r.excluded ? "outside" : ""}
+        disabled={!dest}
+        onClick={() => dest && open(dest)}
+      >
+        <span>
+          {r.title}
+          {r.excluded && <small> · 正考范围外</small>}
+        </span>
+        <small>{dest ? "p. " + (dest.i + 1) : "已移除"}</small>
+      </button>
+    );
+  }
+  return (
+    <section className="sourceTree" aria-label="可跳转的章节导图">
+      <b>章节导图</b>
+      {groups.map(({ root, children }, i) => (
+        <details key={i} open={groups.length <= 2 || i === 0}>
+          <summary>
+            {root.title}
+            {root.excluded ? " · 正考范围外" : ""}
+          </summary>
+          <div>
+            {root.detail && <small>{root.detail}</small>}
+            {link({ ...root, title: "打开本章" })}
+            {children.map((r, j) => (
+              <div key={j}>{link(r)}</div>
+            ))}
+          </div>
+        </details>
+      ))}
+    </section>
+  );
+}
 function Response({ m }: { m: Message }) {
   const a = useStudy();
   const refs = (m.refs || []).map((k) => a.all.find((x) => x.key === k));
@@ -130,8 +182,18 @@ function Response({ m }: { m: Message }) {
   }
   return (
     <>
-      {m.local && <small>本地检索 · 资料摘录</small>}
+      {m.retrieval ? (
+        <small className="retrieved">
+          {m.local ? "本机 · " : ""}
+          {m.retrieval}
+        </small>
+      ) : (
+        m.local && <small>本地检索 · 资料摘录</small>
+      )}
       <Answer text={m.text} refs={refs} open={open} />
+      {!!m.outline?.length && (
+        <SourceTree rows={m.outline} refs={refs} open={open} />
+      )}
       {!!refs.length && (
         <>
           <div className="replyActions">
@@ -195,6 +257,9 @@ export function Assistant() {
     [busy, wait] = useState(""),
     [note, tell] = useState(""),
     [rewrite, expand] = useState(false),
+    [remember, rememberChange] = useState(
+      () => localStorage.getItem("context-" + a.id) !== "off",
+    ),
     [offline, local] = useState(
       () => localStorage.getItem("sos-assistant-mode") !== "cloud",
     );
@@ -254,7 +319,9 @@ export function Assistant() {
       }
       return;
     }
-    const lookup = semantic(a.id, question);
+    const contextState = remember ? a.state : { ...a.state, chat: [] };
+    const query = queryPlan(a.all, contextState, question, x);
+    const lookup = semantic(a.id, query.words);
     let extra: string[] = [];
     if (!copy && cloud && rewrite) {
       try {
@@ -277,19 +344,43 @@ export function Assistant() {
       }
     }
     const { hits } = await lookup;
-    const { refs, prompt } = goalItems(
-      a.all,
-      a.state,
-      question,
-      x,
-      hits,
-      extra,
-    );
-    const times = Object.fromEntries(
+    const {
+      refs,
+      prompt,
+      outline,
+      summary: retrieval,
+      answer: report,
+      follow,
+    } = goalItems(a.all, contextState, question, x, hits, extra);
+    const times: Record<string, number> = Object.fromEntries(
       hits
         .filter((h) => h.time != null && refs.some((r) => r.key === h.key))
         .map((h) => [h.key, h.time!]),
     );
+    const refKeys = new Set(refs.map((r) => r.key));
+    const last = history.at(-1);
+    const oldNumbers = (last?.refs || []).map(
+      (k) => refs.findIndex((r) => r.key === k) + 1,
+    );
+    const historySafe =
+      follow &&
+      last?.refs?.length &&
+      last.refs.every((k) =>
+        a.all.some((t) => t.key === k && role(t.d, a.state) !== "仅阅读"),
+      );
+    const recap =
+      historySafe && !last?.local && oldNumbers.some(Boolean)
+        ? last.text
+            .slice(0, 950)
+            .replace(/\[(\d+)\]/g, (_, v) =>
+              oldNumbers[+v - 1]
+                ? "[" + oldNumbers[+v - 1] + "]"
+                : "（上轮出处未引用）",
+            )
+        : "";
+    if (follow)
+      for (const [key, t] of Object.entries(last?.times || {}))
+        if (refKeys.has(key) && times[key] == null) times[key] = t;
     if (copy) {
       try {
         await navigator.clipboard.writeText(prompt);
@@ -307,10 +398,9 @@ export function Assistant() {
         answer = (
           await api("ask?space=" + a.id, {
             prompt,
-            history: history
-              .filter((m) => !m.local)
-              .slice(-6)
-              .map((m) => ({ user: m.user, text: m.text.slice(0, 1800) })),
+            history: recap
+              ? [{ user: true, text: query.prior }, { text: recap }]
+              : [],
           })
         ).text;
     } catch (e: any) {
@@ -318,13 +408,59 @@ export function Assistant() {
       local(true);
     }
     const fallback = !answer;
-    if (fallback) answer = localResult(refs, question, a.state, hits);
+    if (fallback)
+      answer = report || localResult(refs, question, contextState, hits);
+    if (!fallback && refs.length) {
+      let cited = false;
+      answer = answer.replace(/\[(\d{1,3})\]/g, (str, n) => {
+        if (!refs[+n - 1]) return "（出处待核对）";
+        cited = true;
+        return str;
+      });
+      if (!cited)
+        answer +=
+          "\n\n可核对的资料 " +
+          refs
+            .slice(0, 3)
+            .map((_, i) => "[" + (i + 1) + "]")
+            .join(" ");
+    }
+    if (
+      !fallback &&
+      /没有|未给|未提|未提供|找不到|看不到|缺少|没有给|没给|无该页|请上传|请提供|重传/.test(
+        answer,
+      )
+    ) {
+      const found = backfill(a.all, contextState, answer, refs);
+      if (found.length) {
+        const extra = found.map(({ x, title }) => {
+          if (!refs.includes(x)) refs.push(x);
+          return (
+            "[" +
+            (refs.indexOf(x) + 1) +
+            "] " +
+            title +
+            " · 第 " +
+            (x.i + 1) +
+            " 页"
+          );
+        });
+        answer += "\n\n本机补查到以下原页，请对照核实\n" + extra.join("\n");
+      }
+    }
     a.update((s) => ({
       ...s,
       chat: [
         ...s.chat,
         { user: true, text: question, local: fallback },
-        { text: answer, times, refs: refs.map((r) => r.key), local: fallback },
+        {
+          text: answer,
+          times,
+          refs: refs.map((r) => r.key),
+          local: fallback,
+          retrieval: retrieval.replace(/\d+ 处来源$/, refs.length + " 处来源"),
+          outline,
+        },
       ],
     }));
     wait("");
@@ -338,7 +474,7 @@ export function Assistant() {
         "用本页出一道题，先不给答案。",
       ]
     : [
-        "按考纲列出重点和不考范围。",
+        "根据考试范围画一张思维导图。",
         "分析往年题，找出反复出现的题型。",
         "根据我的错题安排今天的复习。",
       ];
@@ -470,6 +606,23 @@ export function Assistant() {
         )}
         {!!history.length && (
           <div className="row between">
+            <label
+              className="memoryToggle"
+              title="仅在追问时参考本课程上轮问题和出处"
+            >
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => {
+                  rememberChange(e.target.checked);
+                  localStorage.setItem(
+                    "context-" + a.id,
+                    e.target.checked ? "on" : "off",
+                  );
+                }}
+              />
+              记住上文
+            </label>
             <button
               className="more"
               onClick={() => {
@@ -530,7 +683,7 @@ export function Assistant() {
         </div>
         <small>
           {cloud
-            ? "发送时会将相关摘录、笔记和近期对话交给所选模型。"
+            ? "发送资料清单、相关摘录与笔记。开启记忆时，追问会带上轮上下文。"
             : "仅在本机匹配资料，不调用模型。"}
         </small>
       </div>

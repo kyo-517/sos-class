@@ -478,3 +478,13 @@ header {
 .syncProgress progress{width:100%;height:5px;accent-color:#416cdc;border:0;border-radius:6px;display:block;overflow:hidden;margin-top:8px}
 .syncProgress progress::-webkit-progress-bar{background:#e9eef8}
 .syncProgress progress::-webkit-progress-value{background:#416cdc}
+
+.retrieved{display:block;margin-bottom:10px;color:#63728c;line-height:1.55}
+.assistant .sourceTree{margin:14px 0 8px;border:1px solid #e4e9f1;border-radius:13px;padding:12px;background:#fff;white-space:normal}
+.sourceTree summary{font-weight:600;cursor:pointer;line-height:1.6;padding:7px 0}
+.sourceTree details>div{margin-left:6px;border-left:2px solid #dae4f5;padding-left:10px}
+.sourceTree button{display:flex;justify-content:space-between;width:100%;text-align:left;align-items:center;color:var(--blue);line-height:1.5;padding:5px 0;gap:8px}
+.sourceTree button>small{white-space:nowrap}
+.sourceTree .outside{color:#727b8b}
+.memoryToggle{font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.memoryToggle input{width:14px;margin:0;accent-color:var(--blue)}
