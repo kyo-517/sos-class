@@ -204,6 +204,7 @@ async function scan(s) {
           }));
           cache.set(file, {
             recording: !!info.recording,
+            subtitled: !!info.details?.cues?.length,
             mediaExt: ["m4a", "mp4", "mp3", "mov", "m4v", "wav"].includes(
               info.mediaExt,
             )

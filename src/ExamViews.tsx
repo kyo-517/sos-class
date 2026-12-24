@@ -10,11 +10,13 @@ import {
   headings,
   role,
   roles,
+  roleLabel,
   omitted,
   isScope,
   atPage,
   type Role,
 } from "./exam";
+import { countLabel, docFace } from "./docMeta";
 
 export function Title({ d, i }: { d: Doc; i: number }) {
   const a = useStudy(),
@@ -63,23 +65,33 @@ export function Chapters() {
     normalize(h.title).includes(normalize(q.trim())),
   );
   const page = Number(q) - 1;
+  const face = docFace(d);
   return (
     <>
-      <select
-        className="which"
-        value={d.id}
-        aria-label="选择资料"
-        onChange={(e) => {
-          setDoc(e.target.value);
-          setQ("");
-        }}
-      >
-        {a.recent.map((x) => (
-          <option key={x.id} value={x.id}>
-            {x.name}
-          </option>
-        ))}
-      </select>
+      <div className="chapterCurrent">
+        <span className="typeBadge" data-kind={face.key}>
+          {face.label}
+        </span>
+        <small>{countLabel(d)} · 可搜索章节名称或输入页码</small>
+      </div>
+      <label className="whichPicker">
+        <span>切换资料</span>
+        <select
+          className="which"
+          value={d.id}
+          aria-label="选择资料"
+          onChange={(e) => {
+            setDoc(e.target.value);
+            setQ("");
+          }}
+        >
+          {a.recent.map((x) => (
+            <option key={x.id} value={x.id}>
+              {"[" + docFace(x).label + "] " + x.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <input
         autoFocus
         value={q}
@@ -163,21 +175,26 @@ export function Purpose({ d }: { d: Doc }) {
         : 0;
   return (
     <div className="row wrap purpose">
-      <select
-        aria-label={d.name + " 资料用途"}
-        value={role(d, a.state)}
-        onChange={(e) => {
-          const value = e.target.value as Role;
-          a.update((s) => ({
-            ...s,
-            exam: { ...s.exam, roles: { ...s.exam?.roles, [d.id]: value } },
-          }));
-        }}
-      >
-        {roles.map((r) => (
-          <option key={r}>{r}</option>
-        ))}
-      </select>
+      <label className="purposeField">
+        <span>用途</span>
+        <select
+          aria-label={d.name + " 资料用途"}
+          value={role(d, a.state)}
+          onChange={(e) => {
+            const value = e.target.value as Role;
+            a.update((s) => ({
+              ...s,
+              exam: { ...s.exam, roles: { ...s.exam?.roles, [d.id]: value } },
+            }));
+          }}
+        >
+          {roles.map((r) => (
+            <option key={r} value={r}>
+              {roleLabel(r)}
+            </option>
+          ))}
+        </select>
+      </label>
       {!!blank && a.config.book && (
         <button
           className="more"

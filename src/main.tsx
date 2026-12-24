@@ -55,6 +55,7 @@ import "./experience.css";
 import { GeneratePlan, Chapters, ExamForm, Purpose } from "./ExamViews";
 import { Assistant, ModelForm } from "./Assistant";
 import { role } from "./exam";
+import { countLabel, docFace } from "./docMeta";
 
 const nav = [
   ["今日复习", LayoutDashboard],
@@ -97,7 +98,7 @@ function useApp() {
   const [config, setConfig] = useState<{
     spaces: Space[];
     sharing?: boolean;
-    relay?: {origin:string;send:boolean};
+    relay?: { origin: string; send: boolean };
     vision: boolean;
     osCourse?: string;
     speech?: boolean;
@@ -223,9 +224,10 @@ function useApp() {
   function open(d: Doc, p = state.progress[d.id]?.p || 0, time?: number) {
     p = Math.min(p, d.pages.length - 1);
     const last = state.progress[d.id];
-    const cueMs = d.compact && d.room
-      ? time ?? (last?.p === p ? last.cueMs : undefined)
-      : undefined;
+    const cueMs =
+      d.compact && d.room
+        ? (time ?? (last?.p === p ? last.cueMs : undefined))
+        : undefined;
     seekCue(time ?? cueMs);
     select(d.id + ":" + p);
     go(6);
@@ -665,7 +667,7 @@ function FileList({ docs }: { docs: Doc[] }) {
   return (
     <div className="files">
       {docs.map((d) => (
-        <div className="libraryItem" key={d.id}>
+        <div className="libraryItem" data-kind={docFace(d).key} key={d.id}>
           <button
             className="file"
             onClick={() =>
@@ -675,9 +677,14 @@ function FileList({ docs }: { docs: Doc[] }) {
             <Cover n={a.courses.indexOf(d.course)} />
             <div className="info">
               <b>{d.name}</b>
-              <small>
-                {d.course}　·　{d.pages.length} 页
-              </small>
+              <span className="fileMeta">
+                <span className="typeBadge" data-kind={docFace(d).key}>
+                  {docFace(d).label}
+                </span>
+                <span>{countLabel(d)}</span>
+                {docFace(d).detail && <span>{docFace(d).detail}</span>}
+                {d.course !== "课堂回放" && <span>{d.course}</span>}
+              </span>
             </div>
             <div className="progress row">
               <div className="track">
@@ -690,31 +697,62 @@ function FileList({ docs }: { docs: Doc[] }) {
           <Purpose d={d} />
         </div>
       ))}
-      {!docs.length && (
-        <button className="btn soft" onClick={() => a.setModal("upload")}>
-          导入资料
-        </button>
-      )}
     </div>
   );
 }
 function Library() {
   const a = useStudy();
+  const [query, setQuery] = useState("");
+  const [face, setFace] = useState("all");
+  const scoped = a.recent.filter((d) => !a.course || a.course === d.course);
+  const faces = [
+    ...new Map(scoped.map((d) => [docFace(d).key, docFace(d).label])),
+  ];
+  const needle = query.trim().toLowerCase();
+  const visible = scoped.filter((d) => {
+    const info = docFace(d);
+    return (
+      (face === "all" || info.key === face) &&
+      (!needle ||
+        (d.name + " " + info.label + " " + d.course)
+          .toLowerCase()
+          .includes(needle))
+    );
+  });
   return (
-    <section className="panel">
-      <div className="row between">
-        <small>{a.docs.length} 份资料</small>
-        <button title="重新扫描" onClick={a.reload}>
-          <RefreshCw size={17} />
-        </button>
+    <section className="panel libraryPanel">
+      <div className="libraryTop">
+        <div>
+          <span className="eyebrow">资料总览</span>
+          <h2>{scoped.length} 份资料已就绪</h2>
+          <p>
+            标签说明资料的形态；右侧「用途」决定助手如何参考它。两者可以分别调整。
+          </p>
+        </div>
+        <div className="libraryActions">
+          <button className="btn primary" onClick={() => a.setModal("upload")}>
+            <Plus size={16} />
+            导入资料
+          </button>
+          <button
+            className="iconButton"
+            title="重新扫描"
+            aria-label="重新扫描资料"
+            onClick={a.reload}
+          >
+            <RefreshCw size={17} />
+          </button>
+        </div>
       </div>
       {a.config.model && a.docs.length > 0 && (
-        <button className="btn soft" onClick={() => a.setModal("generate")}>
+        <button
+          className="btn soft libraryPlan"
+          onClick={() => a.setModal("generate")}
+        >
           <Sparkles size={15} />
           生成复习清单
         </button>
       )}
-      <p>助手优先参考考纲。设为「仅阅读」可排除检索。</p>
       <div className="commands">
         <button className={!a.course ? "active" : ""} onClick={() => a.go(1)}>
           全部
@@ -729,9 +767,65 @@ function Library() {
           </button>
         ))}
       </div>
-      <FileList
-        docs={a.recent.filter((d) => !a.course || a.course === d.course)}
-      />
+      <div className="libraryTools">
+        <label className="librarySearch">
+          <Search size={17} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="按名称、课程或标签搜索资料"
+            aria-label="搜索资料库"
+          />
+        </label>
+        <div className="libraryFilters" aria-label="按资料标签筛选">
+          <button
+            className={face === "all" ? "active" : ""}
+            aria-pressed={face === "all"}
+            onClick={() => setFace("all")}
+          >
+            全部 <em>{scoped.length}</em>
+          </button>
+          {faces.map(([key, label]) => (
+            <button
+              key={key}
+              className={face === key ? "active" : ""}
+              aria-pressed={face === key}
+              onClick={() => setFace(key)}
+            >
+              {label}{" "}
+              <em>{scoped.filter((d) => docFace(d).key === key).length}</em>
+            </button>
+          ))}
+        </div>
+      </div>
+      <FileList docs={visible} />
+      {!scoped.length && (
+        <div className="libraryEmpty">
+          <FolderOpen size={28} />
+          <b>还没有课程资料</b>
+          <p>
+            导入课件、课本、往年题或课堂字幕，系统会自动识别并打上形态标签。
+          </p>
+          <button className="btn primary" onClick={() => a.setModal("upload")}>
+            <Plus size={16} />
+            导入第一份资料
+          </button>
+        </div>
+      )}
+      {!!scoped.length && !visible.length && (
+        <div className="libraryEmpty compact">
+          <b>没有符合当前条件的资料</b>
+          <button
+            className="btn soft"
+            onClick={() => {
+              setQuery("");
+              setFace("all");
+            }}
+          >
+            清除搜索与筛选
+          </button>
+        </div>
+      )}
     </section>
   );
 }

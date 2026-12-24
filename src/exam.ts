@@ -20,6 +20,17 @@ export const roles = [
   "仅阅读",
 ] as const;
 export type Role = (typeof roles)[number];
+const roleNames: Record<Role, string> = {
+  考纲: "考纲",
+  复习要求: "复习要求",
+  往年题: "往年题",
+  教材: "教材",
+  课件: "课件",
+  课堂回放: "课堂讲解",
+  补充资料: "补充资料",
+  仅阅读: "仅阅读",
+};
+export const roleLabel = (r: Role) => roleNames[r];
 export type Heading = { i: number; title: string; depth: number };
 export type Target = {
   title: string;

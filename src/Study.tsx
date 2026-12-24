@@ -164,6 +164,12 @@ export function Reader() {
   const target =
     targets.find((t) => t.key === x.key || t.practice === x.key) ||
     (candidates.length === 1 ? candidates[0] : undefined);
+  const nextHeading = rows.find((row) => row.depth === 0 && row.i > i);
+  const nextPart = nextHeading
+    ? { i: nextHeading.i, title: nextHeading.title }
+    : d.pages[i + 1]
+      ? { i: i + 1, title: d.pages[i + 1].title }
+      : undefined;
   const previous =
     isScope(role(d, a.state)) &&
     a.all.find((t) => t.key === a.state.trail?.[1] && t.d !== d);
@@ -490,6 +496,33 @@ export function Reader() {
               <Network size={15} />
               查看图谱
             </button>
+            <div className="pageNext">
+              {nextPart ? (
+                <>
+                  <div>
+                    <small>继续往后学</small>
+                    <b>{nextPart.title}</b>
+                  </div>
+                  <button
+                    className="btn primary"
+                    onClick={() => a.open(d, nextPart.i)}
+                  >
+                    下一部分
+                    <ArrowRight size={16} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <small>已到这份资料的末尾</small>
+                    <b>回到今日复习，查看下一个建议</b>
+                  </div>
+                  <button className="btn soft" onClick={() => a.go(0)}>
+                    返回今日复习
+                  </button>
+                </>
+              )}
+            </div>
           </section>
         </div>
         {notes && (

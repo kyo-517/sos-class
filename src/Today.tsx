@@ -19,25 +19,28 @@ import {
   Folder,
 } from "lucide-react";
 import { useStudy } from "./main";
-import { wrong, rank, api, type Doc, type Item } from "./core";
+import { wrong, rank, api, percent, type Doc, type Item } from "./core";
 import {
   atPage,
   headings,
   isScope,
   role,
   roles,
+  roleLabel,
   omitted,
   type Role,
   type Target,
 } from "./exam";
-import { Title } from "./ExamViews";
+import { countLabel, docFace } from "./docMeta";
 import { ListenHere } from "./Studio";
 import Scene from "./Scene";
 import { stamp } from "./replay";
 import "./today.css";
 
-export const courseName = (name?: string) =>
-  name === "OS" ? "操作系统" : name || "我的课程";
+export const courseName = (name?: string) => {
+  const base = name?.replace(/\s*·\s*同学分享\s*$/, "");
+  return base === "OS" ? "操作系统" : base || "我的课程";
+};
 
 export function Today() {
   const a = useStudy(),
@@ -157,6 +160,13 @@ export function Today() {
   const path = (x: Item) =>
     x.stamp ? x.stamp.slice(0, 8) : "第 " + (x.i + 1) + " 页";
   const currentTitle = getTitle(item);
+  const itemFace = docFace(item.d),
+    itemProgress = percent(s, item.d),
+    needsStartInfo = !scope && !e.notes?.trim() && !e.date && !tasks.length;
+  const pickItem = () => {
+    a.select(item.key);
+    a.setModal("chapters");
+  };
   const nextChapter = headings(item.d, s).find(
     (h) =>
       h.title !== currentTitle &&
@@ -208,39 +218,59 @@ export function Today() {
       {scanning && (
         <small role="status">正在识别扫描页，已识别的内容可以先读。</small>
       )}
+      {needsStartInfo && (
+        <section className="prepBanner" aria-label="快速开始">
+          <div>
+            <span>快速开始</span>
+            <b>补一句考试范围或日期，首页会优先推荐更贴近考试的内容。</b>
+          </div>
+          <button onClick={setup}>
+            补充范围与日期
+            <ArrowRight size={15} />
+          </button>
+        </section>
+      )}
       <section className="hero dayHero">
         <Scene />
         <div className="heroText">
           <div className="row eyebrow">
             <BookOpen size={16} />
-            {weak
-              ? "上次没记住"
-              : isTask
-                ? "复习重点 · " + (next?.weight || "下一项")
-                : play
-                  ? "上次听到 " + stamp(last.time).slice(0, 8)
-                  : resume
-                    ? "上次读到这里"
-                    : scope || e.notes
-                      ? "按范围查找"
-                      : "从这里开始"}
+            <span>
+              {weak
+                ? "上次没记住"
+                : isTask
+                  ? "复习重点 · " + (next?.weight || "下一项")
+                  : play
+                    ? "上次听到 " + stamp(last.time).slice(0, 8)
+                    : resume
+                      ? "上次学到这里"
+                      : scope || e.notes
+                        ? "按范围推荐"
+                        : "从这里开始"}
+            </span>
+            <span className="typeBadge" data-kind={itemFace.key}>
+              {itemFace.label}
+            </span>
           </div>
-          <h2>
-            <Title d={item.d} i={item.i} />
-          </h2>
+          <h2 title={currentTitle}>{currentTitle}</h2>
           <div className="dayHint">
-            {isTask
-              ? next?.detail
-              : weak
-                ? weak.question
-                : (item.d.name === getTitle(item)
-                    ? ""
-                    : item.d.name + "　·　") + path(item)}
+            <span className="dayHintMain">
+              {isTask ? next?.detail : weak ? weak.question : path(item)}
+            </span>
+            <span className="dayMeta">
+              {item.d.name} · {countLabel(item.d)} ·{" "}
+              {itemProgress > 0 ? "已学 " + itemProgress + "%" : "尚未开始"}
+              {itemFace.detail ? " · " + itemFace.detail : ""}
+            </span>
           </div>
           <div className="row wrap">
             <button className="btn primary" onClick={go}>
               {first}
               <ArrowRight size={16} />
+            </button>
+            <button className="btn soft switchContent" onClick={pickItem}>
+              切换章节或资料
+              <ChevronDown size={15} />
             </button>
             {!play && <ListenHere x={item} />}
           </div>
@@ -382,7 +412,7 @@ export function Today() {
               {action(
                 x.stamp ? Headphones : History,
                 getTitle(x),
-                x.d.name + " · " + path(x),
+                docFace(x.d).label + " · " + x.d.name + " · " + path(x),
                 () => a.jump(x),
               )}
             </div>
@@ -424,10 +454,10 @@ export function Today() {
             action(
               Video,
               lessons.length
-                ? "课堂回放"
+                ? "课堂讲解"
                 : math
                   ? "导入周四下午回放"
-                  : "导入课堂回放",
+                  : "导入课堂讲解",
               lessons[0]?.name || (math ? "计算机数学基础" : ""),
               () => (lessons.length ? a.open(lessons[0]) : a.go(5)),
             )
@@ -568,14 +598,37 @@ export function ImportBox() {
         }
       }}
     >
+      {a.id === "demo" && (
+        <div className="intakeLead">
+          <span className="eyebrow">约 1 分钟完成</span>
+          <h2>把资料交给它，马上开始第一轮复习</h2>
+          <p>
+            系统会自动识别课件、课本、往年题与字幕。只有考试范围没有文件，也可以先记录要求。
+          </p>
+          <div className="intakeSteps" aria-label="导入步骤">
+            <span>
+              <b>1</b> 命名课程
+            </span>
+            <span>
+              <b>2</b> 上传资料并确认用途
+            </span>
+            <span>
+              <b>3</b> 可选填写范围与日期
+            </span>
+          </div>
+        </div>
+      )}
       <fieldset disabled={!!status} aria-busy={!!status}>
         {a.id === "demo" && (
-          <input
-            aria-label="课程名称"
-            placeholder="课程名称"
-            value={course}
-            onChange={(e) => name(e.target.value)}
-          />
+          <label className="intakeField">
+            <span>课程名称</span>
+            <input
+              aria-label="课程名称"
+              placeholder="例如：操作系统、数学分析"
+              value={course}
+              onChange={(e) => name(e.target.value)}
+            />
+          </label>
         )}
         <label
           className="drop"
@@ -586,8 +639,10 @@ export function ImportBox() {
           }}
         >
           <CloudUpload size={27} />
-          <b>选择文件，或拖到这里</b>
-          <small>考纲截图、教材、课件、往年题或字幕 · 单个 ≤ 100 MB</small>
+          <b>拖入资料，或点击选择文件</b>
+          <small>
+            支持一次多选 · 自动识别用途，可随时修改 · 单个文件 ≤ 100 MB
+          </small>
           <input
             multiple
             type="file"
@@ -621,7 +676,9 @@ export function ImportBox() {
                   }
                 >
                   {roles.map((k) => (
-                    <option key={k}>{k}</option>
+                    <option key={k} value={k}>
+                      {roleLabel(k)}
+                    </option>
                   ))}
                 </select>
                 <button
@@ -636,7 +693,7 @@ export function ImportBox() {
           </div>
         ))}
         <label className="datePick">
-          考试日期
+          考试日期（可选）
           <input
             type="date"
             aria-label="考试日期"
@@ -645,7 +702,7 @@ export function ImportBox() {
           />
         </label>
         <label>
-          考试范围与要求
+          考试范围与要求（可选）
           <textarea
             rows={3}
             maxLength={2000}
@@ -675,7 +732,7 @@ export function ImportBox() {
           >
             {status ||
               (batch.length || !a.docs.length || a.id === "demo"
-                ? "整理并开始"
+                ? "整理并开始复习"
                 : "保存")}
           </button>
         </div>

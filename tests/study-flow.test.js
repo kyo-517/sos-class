@@ -22,6 +22,7 @@ import {
   readTargets,
 } from "../src/exam.ts";
 import { excerpt } from "../src/retrieve.ts";
+import { countLabel, docFace } from "../src/docMeta.ts";
 
 function doc(id, name, ext, text) {
   return {
@@ -217,4 +218,30 @@ test("class transcripts stay readable without becoming automatic flashcards", ()
       (x) => x.key === "lesson:0",
     ),
   );
+});
+test("material faces distinguish subtitle-only files from recordings", () => {
+  const captionOnly = {
+    ...doc("c", "第一讲", "lesson", ["讲解"]),
+    subtitled: true,
+    recording: false,
+  };
+  assert.equal(docFace(captionOnly).label, "仅字幕");
+  assert.equal(countLabel(captionOnly), "1 个片段");
+  const rawCaption = doc("v", "第一讲字幕", "vtt", ["讲解"]);
+  assert.deepEqual(docFace(rawCaption), {
+    key: "captions",
+    label: "仅字幕",
+    detail: "逐条字幕",
+  });
+  const replay = {
+    ...captionOnly,
+    recording: true,
+    pages: [{ ...captionOnly.pages[0], image: "frame-id" }],
+  };
+  assert.deepEqual(docFace(replay), {
+    key: "replay",
+    label: "回放 + 字幕",
+    detail: "含课堂画面",
+  });
+  assert.equal(docFace(doc("p", "课件", "pptx", ["页"])).label, "PPT 课件");
 });

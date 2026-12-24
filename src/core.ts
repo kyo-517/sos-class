@@ -22,6 +22,7 @@ export type Page = {
 };
 export type Doc = {
   recording?: boolean;
+  subtitled?: boolean;
   mediaExt?: string;
   room?: string;
   compact?: boolean;
