@@ -1,3 +1,4 @@
+import { connector } from "./connector.js";
 import { inventory, issue, deliver, receive } from "./packages.js";
 import { semester, paired, offer } from "./semester.js";
 import {
@@ -33,6 +34,7 @@ if (fs.existsSync(".env")) process.loadEnvFile(".env");
 const home = path.resolve(
   process.env.STUDY_HOME || path.join(homedir(), ".sos-class"),
 );
+const relay = connector(home);
 const port = Number(process.env.PORT || 4317);
 const dir = (p) => fs.mkdirSync(p, { recursive: true, mode: 0o700 });
 const save = (p, o) => {
@@ -45,7 +47,7 @@ dir(home);
 dir(path.join(home, "index"));
 const registry = path.join(home, "spaces.json");
 const spaces = read(registry, [
-  { id: "demo", name: "我的学习空间", root: path.join(home, "示例课件") },
+  { id: "demo", name: "示例空间", root: path.join(home, "示例课件") },
 ]);
 const db = (s) => path.join(home, s.id + ".json");
 if (!fs.existsSync(registry)) {
@@ -259,7 +261,7 @@ let assistant = read(
     : {},
 );
 http
-  .createServer(async (req, res) => {
+  .createServer({ requestTimeout: 1800000 }, async (req, res) => {
     try {
       const host = req.headers.host;
       const bridge =
@@ -295,6 +297,7 @@ http
       };
       if (req.method === "POST" && req.headers["x-study"] !== "1")
         throw Error("请求无效");
+      if (relay && (route === "/api/relay" || route.startsWith("/api/relay/"))) return await relay.send(req,res,route);
       if (route === "/api/share/download" && req.method === "GET")
         return await deliver(query.get("ticket"), res);
       if (
@@ -428,6 +431,7 @@ http
           batch: speech && fs.existsSync(media),
           timetable: fs.existsSync(".local/timetable"),
           sharing: true,
+          relay: relay?.info,
           vision: fs.existsSync(vision),
         });
       }

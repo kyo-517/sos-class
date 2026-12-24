@@ -82,9 +82,12 @@ test("offline package refuses the wrong key and changed ciphertext", async () =>
   bytes[bytes.length - 1] ^= 1;
   await assert.rejects(unseal(new Blob([bytes]), a.code));
 });
-test("relay needs upload auth, omits decryption key, and consumes a ticket once", async (t) => {
+test("single-recipient relay needs upload auth, omits the key, and consumes a ticket once", async (t) => {
   const token = randomBytes(24).toString("hex");
-  const server = createRelay(token).listen(0, "127.0.0.1");
+  const server = createRelay(token, 86400000, { maxRecipients: 1 }).listen(
+    0,
+    "127.0.0.1",
+  );
   t.after(() => server.close());
   await once(server, "listening");
   const url = "http://127.0.0.1:" + server.address().port + "/v1/packs";
@@ -185,4 +188,89 @@ test("full package streams multiple records, previews without writes and rolls b
   );
   assert.equal(lesson.details.cues[0].text, "进程和线程");
   assert.deepEqual(result.state.chat, []);
+});
+
+test("chunk retries and resumed downloads stay bound to one recipient", async (t) => {
+  const token = randomBytes(24).toString("hex");
+  const server = createRelay(token, 86400000, { maxRecipients: 1 }).listen(
+    0,
+    "127.0.0.1",
+  );
+  t.after(() => server.close());
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/packs";
+  const headers = { "X-SOS-Class": "1" };
+  const bytes = Buffer.concat([Buffer.from("SOS2"), randomBytes(4194400)]);
+  const session = randomBytes(24).toString("hex");
+  const put = (start) =>
+    fetch(url + "/append", {
+      method: "POST",
+      headers: {
+        ...headers,
+        Authorization: "Bearer " + token,
+        "X-Upload": session,
+        "X-Offset": String(start),
+        "X-Size": String(bytes.length),
+      },
+      body: bytes.subarray(start, start + 4194304),
+    });
+  assert.equal((await put(0)).status, 204);
+  assert.equal((await put(0)).status, 204);
+  const id = await (await put(4194304)).text();
+  assert.match(id, /^[\w-]{16}$/);
+  assert.equal(await (await put(4194304)).text(), id);
+  const claim = randomBytes(24).toString("hex");
+  const get = (offset, key = claim) =>
+    fetch(url + "/" + id + "/take", {
+      method: "POST",
+      headers: { ...headers, "X-Claim": key, "X-Offset": String(offset) },
+    });
+  await (await get(0)).body.cancel();
+  assert.equal((await get(0, session)).status, 404);
+  assert.deepEqual(
+    Buffer.from(await (await get(4200)).arrayBuffer()),
+    bytes.subarray(4200),
+  );
+  assert.equal((await get(bytes.length)).status, 204);
+  assert.equal((await get(0)).status, 404);
+});
+
+test("default relay allows ten independently bound recipients and refuses the eleventh", async (t) => {
+  const token = randomBytes(24).toString("hex");
+  const server = createRelay(token).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/packs";
+  const headers = { "X-SOS-Class": "1" };
+  const { file, code } = await seal(pack);
+  const sent = await fetch(url, {
+    method: "POST",
+    headers: { ...headers, Authorization: "Bearer " + token },
+    body: file,
+  });
+  assert.equal(sent.status, 201);
+  const id = await sent.text();
+  const take = (claim, offset = 0) =>
+    fetch(url + "/" + id + "/take", {
+      method: "POST",
+      headers: {
+        ...headers,
+        "X-Claim": claim,
+        "X-Offset": String(offset),
+      },
+    });
+  const claims = Array.from({ length: 10 }, () =>
+    randomBytes(24).toString("hex"),
+  );
+  for (const claim of claims) {
+    const result = await take(claim);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await unseal(await result.blob(), code), pack);
+  }
+  assert.equal((await take(randomBytes(24).toString("hex"))).status, 404);
+  for (const claim of claims) {
+    const acknowledged = await take(claim, file.size);
+    assert.equal(acknowledged.status, 204);
+  }
+  assert.equal((await take(claims[0])).status, 404);
 });

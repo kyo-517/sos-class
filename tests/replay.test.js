@@ -7,6 +7,7 @@ import {
   toVtt,
   readTime,
   recentMonday,
+  transferSummary,
 } from "../src/replay.ts";
 import { splitSpeech } from "../server/speech.js";
 test("Imported timestamps are preserved and rolling OCR is deduplicated", () => {
@@ -68,4 +69,25 @@ test("ASR uses token offsets when available", () => {
     2,
   );
   assert.equal(r.segments[1].time, 1000);
+});
+
+test("Transfer estimates exclude archived videos and distinguish partial files", () => {
+  const result = transferSummary([
+    { status: "已保存", bytes: 2e9, total: 2e9 },
+    { status: "无回放" },
+    { status: "下载中", bytes: 250e6, total: 1e9 },
+    { status: "下载中", total: 500e6 },
+  ]);
+  assert.equal(result, "原片待传输 1.25 GB · 临时分片 250 MB · 入库后清理原片");
+  assert.match(transferSummary([{ status: "下载中" }]), /统计中/);
+});
+
+test("Replay links preserve the source time and reject unrelated or signed URLs", async () => {
+  const { replayLink } = await import("../src/replay.ts");
+  const os = "http://192.168.181.238:8081/videos/lesson_video_0123abcd.mp4";
+  const room = "https://look.tongji.edu.cn/livingroom?course_id=1&sub_id=2&tenant_code=3";
+  assert.equal(replayLink(os, 72150), os + "#t=72");
+  assert.equal(replayLink(room, 72150), room + "#sos-time=72");
+  for (const url of [room + "&token=x", os + "?sig=x", os + "/../x", "https://example.org/", undefined])
+    assert.equal(replayLink(url, 0), undefined);
 });

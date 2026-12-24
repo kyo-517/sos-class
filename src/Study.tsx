@@ -1,4 +1,4 @@
-import { stamp, readTime } from "./replay";
+import { stamp, readTime, replayLink, replaySource } from "./replay";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -222,14 +222,11 @@ export function Reader() {
           </button>
         )}
         <ListenHere x={x} />
-        {d.room?.startsWith("https://look.tongji.edu.cn/livingroom?") && (
+        {replaySource(d.room) && (
           <a
             className="btn soft"
-            href={
-              d.room +
-              "#sos-time=" +
-              Math.floor((a.cueTime ?? readTime(x.stamp || "0")) / 1000)
-            }
+            href={replayLink(d.room, a.cueTime ?? readTime(x.stamp || "0"))}
+            title={d.room.endsWith(".mp4") ? "课程专站 · 需校园网或 VPN" : "学校平台 · 登录并启用 SOS Class 扩展可自动定位"}
             rel="noopener noreferrer"
             target="_blank"
           >

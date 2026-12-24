@@ -11,7 +11,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { role } from "../src/exam.ts";
 import { validate, studyData, limit } from "../src/share.ts";
-import { readTime } from "../src/replay.ts";
+import { readTime, replaySource } from "../src/replay.ts";
 import { chapters } from "../src/chapters.ts";
 import { parse } from "./agent.js";
 import { bundle, studioDir } from "./studio.js";
@@ -62,6 +62,7 @@ export function inventory(home, s, docs, state) {
     rows.push({ file, id, kind, name, size, group, at });
   }
   let n = 0;
+  const rooms = new Map();
   const groupFor = new Map(),
     tracks = new Map();
   const localGroups = new Map();
@@ -113,6 +114,8 @@ export function inventory(home, s, docs, state) {
     const info = JSON.parse(
       fs.readFileSync(path.join(folder, d.base + ".lesson.json"), "utf8"),
     );
+    const room = info.room ?? l?.room ?? d.room;
+    if (replaySource(room)) rooms.set(group, room);
     for (const p of [...(info.details?.slides || []), ...d.pages]) {
       if (!/^[a-f0-9-]{36}$/.test(p.image)) continue;
       const at = Math.max(0, Math.floor(p.time ?? readTime(p.stamp || "0")));
@@ -165,6 +168,7 @@ export function inventory(home, s, docs, state) {
     });
   }
   for (const r of rows) {
+    if (r.kind === "完整字幕") r.room = rooms.get(r.group);
     r.doc = byPath.get(r.file);
     if (r.kind === "回放" || r.kind === "完整字幕") r.refs = refs.get(r.group);
   }
@@ -197,6 +201,7 @@ function validateManifest(m) {
   let total = 0;
   for (const f of m.files) {
     if (
+      (f.room !== undefined && (f.kind !== "完整字幕" || !replaySource(f.room))) ||
       !nameOK(f.name) ||
       !Object.hasOwn(types, f.kind) ||
       !types[f.kind].test(ext(f.name)) ||
@@ -251,7 +256,8 @@ export function issue(rows, ids, pack) {
   const m = {
     refs,
     pack,
-    files: selected.map(({ kind, name, group, size, at }) => ({
+    files: selected.map(({ kind, name, group, size, at, room }) => ({
+      room,
       kind,
       name,
       group,
@@ -393,6 +399,7 @@ export async function receive(req, home, preview) {
         dest = path.join(archive, g.base + "." + suffix);
       } else if (f.kind === "完整字幕") {
         g.caption = dest;
+        g.room = f.room;
         g.title = path.parse(f.name).name;
       } else if (f.kind === "课堂截图") {
         dest = path.join(frames, image + ".jpg");
@@ -425,7 +432,7 @@ export async function receive(req, home, preview) {
       });
     }
     for (const g of groups.values()) {
-      if (!g.media && !g.slides.length && !g.anchors) continue;
+      if (!g.room && !g.media && !g.slides.length && !g.anchors) continue;
       const pages = g.caption
         ? await parse(await fs.promises.readFile(g.caption), ext(g.caption))
         : [];
@@ -483,6 +490,7 @@ export async function receive(req, home, preview) {
       parts.sort((a, b) => readTime(a.start) - readTime(b.start));
       const data = {
         title: g.title,
+        room: g.room,
         recording: !!g.media,
         compact: !g.media,
         mediaExt: g.media,

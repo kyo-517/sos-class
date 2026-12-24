@@ -273,3 +273,38 @@ export function summaryChunks(cues: Cue[], limit = 6000) {
   if (chunk) chunks.push(chunk);
   return chunks;
 }
+
+export function transferSummary(
+  rows: { status: string; bytes?: number; total?: number }[],
+) {
+  let pending = 0, partial = 0, unknown = false;
+  for (const r of rows) {
+    // Completed rows retain their original byte count after cleanup.
+    if (r.status !== "下载中") continue;
+    partial += r.bytes || 0;
+    if (!r.total) unknown = true;
+    else pending += Math.max(0, r.total - (r.bytes || 0));
+  }
+  const size = (n: number) => n >= 1e9
+    ? (n / 1e9).toFixed(2) + " GB"
+    : Math.ceil(n / 1e6) + " MB";
+  return [
+    unknown ? "原片传输量统计中" : "原片待传输 " + size(pending),
+    "临时分片 " + size(partial),
+    "入库后清理原片",
+  ].join(" · ");
+}
+
+// Only permanent course identifiers, never signed player URLs or session data.
+export function replaySource(value: unknown): value is string {
+  return typeof value === "string" && (
+    /^https:\/\/look\.tongji\.edu\.cn\/livingroom\?course_id=\d+&sub_id=\d+&tenant_code=\d+$/.test(value) ||
+    /^http:\/\/192\.168\.181\.238:8081\/videos\/lesson_video_[a-f0-9]{8}\.mp4$/.test(value)
+  );
+}
+
+export function replayLink(room: unknown, ms: number) {
+  if (!replaySource(room) || !Number.isFinite(ms) || ms < 0 || ms >= 86400000)
+    return undefined;
+  return room + (room.endsWith(".mp4") ? "#t=" : "#sos-time=") + Math.floor(ms / 1000);
+}

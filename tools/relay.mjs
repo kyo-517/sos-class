@@ -4,21 +4,50 @@ import os from "node:os";
 import { pipeline } from "node:stream/promises";
 // Optional ephemeral ciphertext relay. No course database or access to the local study server.
 import http from "node:http";
+import https from "node:https";
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
-export function createRelay(token, ttl = 86400000) {
+export function createRelay(token, ttl = 86400000, options = {}) {
   if (!token || token.length < 24)
     throw Error("请提供至少 24 位随机 SOS_UPLOAD_TOKEN");
+  const maxRecipients = options.maxRecipients ?? 10;
+  if (
+    !Number.isInteger(maxRecipients) ||
+    maxRecipients < 1 ||
+    maxRecipients > 100
+  )
+    throw Error("每码领取人数上限须为 1–100 的整数");
   const packs = new Map();
+  const uploads = new Map();
+  const block = 4 * 1024 ** 2;
   const limit =
     Math.min(2048, Math.max(2, Number(process.env.SOS_RELAY_MB) || 256)) *
     1024 ** 2;
+  const capacity = options.capacity ?? Math.max(limit * 2, 64 * 1024 * 1024);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sos-relay-"));
   function discard(file) {
     fs.rmSync(file, { force: true });
   }
   let reserved = 0;
+  function reclaim(id, data) {
+    if (
+      data.claims.size >= maxRecipients &&
+      [...data.claims.values()].every((claim) => claim.complete)
+    ) {
+      packs.delete(id);
+      discard(data.file);
+    }
+  }
   function expire() {
+    for (const [id, p] of uploads) {
+      if (!p.busy && p.until <= Date.now()) {
+        uploads.delete(id);
+        if (!p.complete) {
+          reserved -= p.size;
+          discard(p.file);
+        }
+      }
+    }
     for (const [id, p] of packs)
       if (p.until <= Date.now()) {
         packs.delete(id);
@@ -26,7 +55,10 @@ export function createRelay(token, ttl = 86400000) {
       }
   }
   const timer = setInterval(expire, 60000).unref();
-  const server = http.createServer(async (req, res) => {
+  const server = options.tls
+    ? https.createServer(options.tls)
+    : http.createServer();
+  server.on("request", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const end = (status, data) => {
       res.writeHead(status);
@@ -50,17 +82,138 @@ export function createRelay(token, ttl = 86400000) {
     if (match) {
       const data = packs.get(match[1]);
       if (!data) return end(404);
-      packs.delete(match[1]);
+      const claim = req.headers["x-claim"];
+      if (claim) {
+        if (!/^[a-f0-9]{48}$/.test(claim)) return end(400);
+        const start = Number(req.headers["x-offset"]);
+        if (!Number.isSafeInteger(start) || start < 0 || start > data.size)
+          return end(400);
+        let receiver = data.claims.get(claim);
+        if (!receiver) {
+          if (start !== 0 || data.claims.size >= maxRecipients) return end(404);
+          receiver = { complete: false };
+          data.claims.set(claim, receiver);
+        }
+        if (start === data.size) {
+          receiver.complete = true;
+          reclaim(match[1], data);
+          return end(204);
+        }
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader("Content-Length", data.size - start);
+        res.setHeader("X-Offset", start);
+        try {
+          await pipeline(fs.createReadStream(data.file, { start }), res);
+        } catch {
+          res.destroy();
+        }
+        return;
+      }
+      // Old clients do not send a claim. Each request still occupies one of
+      // the recipient slots, but cannot resume elsewhere.
+      if (data.claims.size >= maxRecipients) return end(404);
+      const guest = "guest:" + randomBytes(24).toString("hex");
+      const receiver = { complete: false };
+      data.claims.set(guest, receiver);
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Length", data.size);
       try {
         await pipeline(fs.createReadStream(data.file), res);
+        receiver.complete = true;
+        reclaim(match[1], data);
       } catch {
         res.destroy();
-      } finally {
-        discard(data.file);
       }
       return;
+    }
+    if (req.url === "/v1/packs/append") {
+      if (req.headers.authorization !== "Bearer " + token) return end(403);
+      const session = req.headers["x-upload"];
+      const size = Number(req.headers["x-size"]);
+      const offset = Number(req.headers["x-offset"]);
+      const length = Number(req.headers["content-length"]);
+      if (
+        !/^[a-f0-9]{48}$/.test(session || "") ||
+        !Number.isSafeInteger(size) ||
+        size < 33 ||
+        size > limit ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        offset >= size ||
+        offset % block ||
+        length !== Math.min(size - offset, block)
+      )
+        return end(400);
+      let item = uploads.get(session);
+      if (!item) {
+        if (offset !== 0) return end(409);
+        if (
+          packs.size + uploads.size >= 512 ||
+          reserved +
+            size +
+            [...packs.values()].reduce((n, p) => n + p.size, 0) >
+            capacity
+        )
+          return end(503);
+        if (options.minFree) {
+          try {
+            const disk = fs.statfsSync(dir);
+            if (disk.bavail * disk.bsize < options.minFree + reserved + size)
+              return end(503);
+          } catch {
+            return end(503);
+          }
+        }
+        const id = randomBytes(12).toString("base64url");
+        item = {
+          id,
+          file: path.join(dir, id),
+          size,
+          received: 0,
+          until: Date.now() + 1800000,
+        };
+        uploads.set(session, item);
+        reserved += size;
+      }
+      if (size !== item.size || item.busy || offset > item.received)
+        return end(409);
+      item.busy = true;
+      try {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const data = Buffer.concat(chunks);
+        if (
+          data.length !== length ||
+          (!offset && !/^SOS[12]$/.test(data.toString("ascii", 0, 4)))
+        )
+          return end(400);
+        if (offset < item.received)
+          return item.complete ? end(201, item.id) : end(204);
+        const f = await fs.promises.open(item.file, offset ? "r+" : "w", 0o600);
+        try {
+          if ((await f.write(data, 0, length, offset)).bytesWritten !== length)
+            return end(503);
+        } finally {
+          await f.close();
+        }
+        item.received += length;
+        item.until = Date.now() + 1800000;
+        if (item.received < size) return end(204);
+        item.complete = true;
+        reserved -= size;
+        packs.set(item.id, {
+          file: item.file,
+          size,
+          until: Date.now() + ttl,
+          claims: new Map(),
+        });
+        return end(201, item.id);
+      } catch {
+        if (!res.destroyed) end(503);
+        return;
+      } finally {
+        item.busy = false;
+      }
     }
     if (req.url !== "/v1/packs") return end(404);
     if (req.headers.authorization !== "Bearer " + token) return end(403);
@@ -70,9 +223,18 @@ export function createRelay(token, ttl = 86400000) {
     if (
       packs.size >= 512 ||
       reserved + size + [...packs.values()].reduce((n, p) => n + p.size, 0) >
-        Math.max(limit * 2, 64 * 1024 * 1024)
+        capacity
     )
       return end(503);
+    if (options.minFree) {
+      try {
+        const disk = fs.statfsSync(dir);
+        if (disk.bavail * disk.bsize < options.minFree + reserved + size)
+          return end(503);
+      } catch {
+        return end(503);
+      }
+    }
     reserved += size;
     const id = randomBytes(12).toString("base64url"),
       file = path.join(dir, id);
@@ -95,7 +257,12 @@ export function createRelay(token, ttl = 86400000) {
         discard(file);
         return end(400);
       }
-      packs.set(id, { file, size, until: Date.now() + ttl });
+      packs.set(id, {
+        file,
+        size,
+        until: Date.now() + ttl,
+        claims: new Map(),
+      });
       end(201, id);
     } catch {
       discard(file);
@@ -105,6 +272,9 @@ export function createRelay(token, ttl = 86400000) {
     }
   });
   server.requestTimeout = 1800000;
+  server.headersTimeout = 15000;
+  server.maxConnections = 64;
+  server.setTimeout(120000);
   server.on("close", () => {
     clearInterval(timer);
     fs.rmSync(dir, { force: true, recursive: true });

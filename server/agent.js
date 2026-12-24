@@ -1,12 +1,13 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { XMLParser } from "fast-xml-parser";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { loadPdfjs } from "./pdfjs.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pdfRoot = dirname(
   fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")),
 );
+const { getDocument } = await loadPdfjs();
 export function concept(raw, fallback, stamp = "") {
   const text = raw
     .trim()

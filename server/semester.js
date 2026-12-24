@@ -192,10 +192,13 @@ export function semester(home, s, b = {}) {
     ) ||
     rows
       .filter(
-        (r) => r.status === "下载中" && !transfers.has(s.id + "/" + r.key),
+        (r) =>
+          ["待处理", "下载中"].includes(r.status) &&
+          !transfers.has(s.id + "/" + r.key),
       )
-      .sort((a, b) => b.bytes - a.bytes)[0] ||
-    rows.find((r) => r.status === "待处理") ||
+      .sort(
+        (a, b) => (b.bytes || 0) - (a.bytes || 0) || a.key.localeCompare(b.key),
+      )[0] ||
     (action === "heartbeat" ? retry : undefined);
   const work = {
     enabled: plan.enabled,
@@ -203,6 +206,12 @@ export function semester(home, s, b = {}) {
     to: plan.to,
     scan: !plan.scanned || plan.scanned < plan.requested,
     next: next?.key,
+    ...(next?.room &&
+    /^https:\/\/look\.tongji\.edu\.cn\/livingroom\?course_id=\d+&sub_id=\d+&tenant_code=\d+$/.test(
+      next.room,
+    )
+      ? { nextRoom: next.room }
+      : {}),
   };
   if (action === "heartbeat" || action === "catalog") return work;
   const jobs = jobStatus(home, s.id).jobs;

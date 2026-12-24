@@ -125,6 +125,22 @@ async function dispatch(m, t) {
     await chrome.tabs.update(child.id, { muted: true });
     return useRoom(child.id, m.course, m.key, true);
   }
+  if (m.action === "savedRoom") {
+    if (
+      !/^20\d\d-\d\d-\d\d第\d{1,2}-\d{1,2}节$/.test(m.key || "") ||
+      !/^https:\/\/look\.tongji\.edu\.cn\/livingroom\?course_id=\d+&sub_id=\d+&tenant_code=\d+$/.test(
+        m.target || "",
+      )
+    )
+      throw Error("课次回放地址无效");
+    const child = await chrome.tabs.create({
+      windowId: t.windowId,
+      active: false,
+      url: m.target,
+    });
+    await chrome.tabs.update(child.id, { muted: true });
+    return useRoom(child.id, m.course, m.key, true);
+  }
   if (m.action === "current") return useRoom(t.id, m.course, m.key, false);
   return bridge(m);
 }

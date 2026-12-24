@@ -97,6 +97,7 @@ function useApp() {
   const [config, setConfig] = useState<{
     spaces: Space[];
     sharing?: boolean;
+    relay?: {origin:string;send:boolean};
     vision: boolean;
     osCourse?: string;
     speech?: boolean;
@@ -220,8 +221,12 @@ function useApp() {
   }
   const [cueTime, seekCue] = useState<number>();
   function open(d: Doc, p = state.progress[d.id]?.p || 0, time?: number) {
-    seekCue(time);
     p = Math.min(p, d.pages.length - 1);
+    const last = state.progress[d.id];
+    const cueMs = d.compact && d.room
+      ? time ?? (last?.p === p ? last.cueMs : undefined)
+      : undefined;
+    seekCue(time ?? cueMs);
     select(d.id + ":" + p);
     go(6);
     update((s) => ({
@@ -234,6 +239,7 @@ function useApp() {
         ...s.progress,
         [d.id]: {
           p,
+          cueMs,
           at: Date.now(),
           seen: [...new Set([...(s.progress[d.id]?.seen || []), p])],
         },
@@ -507,10 +513,10 @@ function App() {
               <GraduationCap size={20} />
             </span>
             <div>
-              <b>我的学习空间</b>
+              <b>{a.id === "demo" ? "示例空间" : "我的学习空间"}</b>
               <small>
                 <i />
-                本地工作区
+                {a.id === "demo" ? "内置示例资料" : "本地工作区"}
               </small>
             </div>
           </div>

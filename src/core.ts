@@ -78,7 +78,7 @@ export type State = {
   exam?: Exam;
   trail?: string[];
   studio?: StudioProgress;
-  progress: Record<string, { p: number; at: number; seen: number[] }>;
+  progress: Record<string, { p: number; at: number; seen: number[]; cueMs?: number }>;
   marks: Record<string, Mark>;
   events: { type: string; at: number; fresh?: boolean }[];
   chat: Message[];

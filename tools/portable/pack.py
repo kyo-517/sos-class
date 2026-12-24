@@ -1,5 +1,4 @@
 """Run from a clean, built checkout with Python 3.10+, curl and npm ci already done."""
-import base64
 import hashlib
 import json
 import os
@@ -23,9 +22,6 @@ CHECKS = {
     "linux-x64": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
     "win-x64": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
 }
-NATIVE = {"linux-x64":"linux-x64-gnu", "win-x64":"win32-x64-msvc"}
-
-
 def fetch(file, url, checksum, alg="sha256"):
     if not file.exists():
         subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", str(file)], check=True)
@@ -38,11 +34,6 @@ def package(target):
     name = RUNTIME + target
     archive = ROOT / (name + (".zip" if windows else ".tar.gz"))
     fetch(archive, "https://nodejs.org/dist/v24.24.0/" + archive.name, CHECKS[target])
-    native = "node_modules/@napi-rs/canvas-" + NATIVE.get(target, target)
-    spec = LOCK["packages"][native]
-    binary = ROOT / (Path(native).name + ".tgz")
-    alg, encoded = spec["integrity"].split("-", 1)
-    fetch(binary, spec["resolved"], base64.b64decode(encoded).hex(), alg)
     stage = ROOT / ("build-" + target) / "SOS-Class"
     if stage.exists():
         shutil.rmtree(stage)
@@ -80,7 +71,10 @@ def package(target):
         if f.is_file() and not f.is_symlink() and not f.name.startswith("."):
             copy(f)
     for module, info in LOCK["packages"].items():
-        if not module or info.get("dev") or (info.get("optional") and module!="node_modules/@napi-rs/canvas"):
+        # Optional server packages are not needed here. In particular, PDF.js
+        # can extract text without its Skia canvas renderer. Shipping that
+        # unsigned native module triggers macOS Gatekeeper on first launch.
+        if not module or info.get("dev") or info.get("optional"):
             continue
         for f in Path(module).rglob("*"):
             if not f.is_file() or f.is_symlink() or f.name.startswith("."):
@@ -95,13 +89,6 @@ def package(target):
             if f.name.endswith((".ts",".map",".md")):
                 continue
             copy(f)
-    with tarfile.open(binary) as f:
-        for member in f:
-            filename = Path(member.name).name
-            if member.isfile() and (filename.endswith(".node") or filename=="package.json" or filename.startswith("LICENSE")):
-                path = stage / native / filename
-                path.parent.mkdir(parents=True,exist_ok=True)
-                path.write_bytes(f.extractfile(member).read())
     result = OUT / f"SOS-Class-{VERSION}-{target}.zip"
     with zipfile.ZipFile(result,"w",zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for f in sorted(stage.rglob("*")):

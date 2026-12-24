@@ -1,11 +1,12 @@
 import { useStudy } from "./main";
 import { api } from "./core";
-import { localDate } from "./replay";
+import { localDate, transferSummary } from "./replay";
 import { useEffect, useState } from "react";
 type Row = {
   key: string;
   indexed: boolean;
   bytes?: number;
+  updated?: number;
   total?: number;
   status: string;
   subtitle: boolean;
@@ -96,8 +97,13 @@ export function Semester({ id }: { id: string }) {
       wait(false);
     }
   }
-  const current = state?.rows.find(
-    (r) => r.status === "下载中" && r.bytes && r.total,
+  // A resumed lecture can sit in the queue for hours with non-zero bytes.
+  const current = state?.rows
+    .filter((r) => r.status === "下载中" && r.bytes && r.total)
+    .sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+  const recent = current && Date.now() - (current.updated || 0) < 120000;
+  const processing = state?.rows.filter(
+    (r) => r.job?.status === "处理中" && !r.indexed,
   );
   const preview =
     current && a.docs.find((d) => d.preview && d.name.includes(current.key));
@@ -118,12 +124,20 @@ export function Semester({ id }: { id: string }) {
           </button>
         )}
       </div>
+      {state?.rows.some((r) => r.status === "下载中") && (
+        <small>{transferSummary(state.rows)}</small>
+      )}
+      {processing?.map((r) => (
+        <small key={r.key}>
+          {r.key.slice(5, 10)} · 正在转写入库 {r.job?.progress}%
+        </small>
+      ))}
       {current && (
         <div className="syncProgress">
           <div className="row wrap">
             <span>
               {current.key.slice(5, 10).replace("-", "/")} ·{" "}
-              {state?.enabled ? "正在读取" : "已暂停"}{" "}
+              {!state?.enabled ? "已暂停" : recent ? "最近传输" : "等待新分片"}{" "}
               {Math.floor((100 * current.bytes!) / current.total!)}%
             </span>
             {preview && (
@@ -144,7 +158,8 @@ export function Semester({ id }: { id: string }) {
         <summary>查看课次与日期</summary>
         <p>
           在 Chrome 打开这门课的任一回放，点 SOS Class
-          扩展中的「连接本课程」。转写后只留字幕、关联页和稳定课件截图。
+          扩展中的「连接本课程」。原片分片用于断点续传，入库校验通过后自动清理。
+          保留字幕、分段、课件截图和关联页，点击「学校回放」返回原站。
         </p>
         <div className="row wrap">
           <input
@@ -189,11 +204,13 @@ export function Semester({ id }: { id: string }) {
                         : r.status === "失败"
                           ? r.error
                           : r.status === "下载中" && r.total
-                            ? (r.localTransfer && !r.bytes
-                                ? "排队中 · "
-                                : r.localTransfer
-                                  ? "本机续传 "
-                                  : "读取中 ") +
+                            ? (!state.enabled
+                                ? "已暂停 · "
+                                : r === current && recent
+                                  ? "最近传输 · "
+                                  : r.localTransfer
+                                    ? "排队或待续传 · "
+                                    : "等待连接 · ") +
                               Math.floor((100 * (r.bytes || 0)) / r.total) +
                               "%"
                             : r.status}

@@ -65,31 +65,51 @@ async function transfer(
   id: string,
   file?: Blob,
   token?: string,
+  connected = false,
 ) {
-  const base = relayOrigin(origin);
-  const res = await fetch(base + "/v1/packs" + (id ? "/" + id + "/take" : ""), {
-    method: "POST",
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-    headers: {
-      "X-SOS-Class": "1",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
-    body: file,
-    signal: AbortSignal.timeout(1800000),
-  });
+  const base = connected ? "" : relayOrigin(origin);
+  let res: Response;
+  try {
+    res = await fetch(
+      (connected ? "/api/relay" : base + "/v1/packs") +
+        (id ? "/" + id + "/take" : ""),
+      {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        headers: {
+          ...(connected ? { "X-Study": "1" } : { "X-SOS-Class": "1" }),
+          ...(!connected && token
+            ? { Authorization: "Bearer " + token }
+            : {}),
+        },
+        body: file,
+        signal: AbortSignal.timeout(1800000),
+      },
+    );
+  } catch (error) {
+    const timeout =
+      error instanceof DOMException && error.name === "TimeoutError";
+    throw Error(
+      timeout
+        ? "中转站传输超时，请核对网络后重试"
+        : connected
+          ? "本机中转服务未响应，请关闭后重新启动 SOS Class"
+          : "无法连接中转站。请核对完整地址（含端口）、HTTPS 证书和网络；使用自签证书时请改用已配置中转站的客户端",
+    );
+  }
   if (!res.ok)
     throw Error(
       res.status === 413
         ? "超出中转站限制，请分批或使用离线分享"
         : res.status === 404
-          ? "已被领取、过期或分享码有误"
+          ? "领取名额已满、已过期或分享码有误"
           : res.status === 403
             ? "请检查上传口令与站点授权"
             : "中转站暂不可用",
     );
-  localStorage.setItem("shareRelay", base);
+  if (!connected) localStorage.setItem("shareRelay", base);
   return res;
 }
 function download(file: Blob) {
@@ -112,8 +132,11 @@ function Entry({ card: c }: { card: Pack["cards"][number] }) {
 }
 export function Share() {
   const a = useStudy();
+  const [custom, setCustom] = useState(false);
   const [receive, toggle] = useState(a.id === "demo"),
     [online, mode] = useState(false);
+  const connected =
+    !!a.config.relay && !custom && (receive || a.config.relay.send);
   const [origin, address] = useState(localStorage.getItem("shareRelay") || ""),
     [token, password] = useState("");
   const [name, rename] = useState((a.space?.name || "").slice(0, 50));
@@ -178,8 +201,8 @@ export function Share() {
     pick(next);
   }
   async function send() {
-    if (online && !token.trim()) throw Error("请填写上传口令");
-    if (online) relayOrigin(origin);
+    if (online && !connected && !token.trim()) throw Error("请填写上传口令");
+    if (online && !connected) relayOrigin(origin);
     async function create() {
       if (!selected.size) return seal(pack!);
       if (!rights) throw Error("请确认有权分享勾选的文件");
@@ -204,8 +227,14 @@ export function Share() {
     const sealed = await create();
     if (!sealed) return;
     if (online) {
-      if (!token.trim()) throw Error("请填写上传口令");
-      const res = await transfer(origin, "", sealed.file, token.trim());
+      if (!connected && !token.trim()) throw Error("请填写上传口令");
+      const res = await transfer(
+        origin,
+        "",
+        sealed.file,
+        token.trim(),
+        connected,
+      );
       const id = await res.text();
       if (!/^[\w-]{16}$/.test(id)) throw Error("中转站响应异常");
       sealed.code += "." + id;
@@ -236,7 +265,7 @@ export function Share() {
       } else open(await unseal(blob, localCode));
     }
     if (id) {
-      const r = await transfer(origin, id);
+      const r = await transfer(origin, id, undefined, undefined, connected);
       if (
         !r.headers.get("content-length") ||
         Number(r.headers.get("content-length")) > (full ? onlineMax : limit)
@@ -244,7 +273,16 @@ export function Share() {
         await r.body?.cancel();
         throw Error("文件大小异常");
       }
-      const blob = await r.blob();
+      let blob: Blob;
+      try {
+        blob = await r.blob();
+      } catch {
+        throw Error(
+          connected
+            ? "本机中转服务中断，请保持本窗口打开并重试领取"
+            : "中转下载中断，请核对网络后重试领取",
+        );
+      }
       attach(blob);
       setCode(code.trim().split(".").slice(0, 2).join("."));
       await previewFile(blob);
@@ -291,7 +329,16 @@ export function Share() {
     a.switchSpace(id);
   }
   const remote = receive ? code.trim().split(".").length === 3 : online;
-  const site = (
+  const site = connected ? (
+    <>
+      <small>
+        已配置中转站 · {a.config.relay?.origin} · 24 小时内最多 10 人领取
+      </small>
+      <button type="button" className="more" onClick={() => setCustom(true)}>
+        使用其他中转站
+      </button>
+    </>
+  ) : (
     <>
       <label>
         双方使用的中转站
@@ -302,7 +349,8 @@ export function Share() {
         />
       </label>
       <small>
-        仅使用可信站点。24 小时内限领一次，领取中断需请对方重新分享。
+        仅使用可信站点。最多 10 位接收者，每人可独立续传；24
+        小时内名额用完或到期失效。
       </small>
     </>
   );
@@ -384,16 +432,16 @@ export function Share() {
               disabled={!code.trim() || (!remote && !file)}
               onClick={() => run(unpack)}
             >
-              {remote ? "领取并预览（限一次）" : "解锁并预览"}
+              {remote ? "领取并预览" : "解锁并预览"}
             </button>
           </>
         )
       ) : result ? (
         <>
-          <h3>{online ? "一次性分享码已生成" : "加密资料包已生成"}</h3>
+          <h3>{online ? "多人分享码已生成" : "加密资料包已生成"}</h3>
           <small>
             {online
-              ? "对方需设置相同的中转站。24 小时内先到先得。"
+              ? "最多 10 人可领取，每人独立续传；24 小时内名额用完或到期失效。"
               : "请确认 .sosclass 下载完成，并将文件和解锁码分开发送。关闭窗口前请保存解锁码。"}
           </small>
           <input
@@ -563,15 +611,17 @@ export function Share() {
           {online && (
             <>
               {site}
-              <label>
-                上传口令
-                <input
-                  autoComplete="off"
-                  type="password"
-                  value={token}
-                  onChange={(e) => password(e.target.value)}
-                />
-              </label>
+              {!connected && (
+                <label>
+                  上传口令
+                  <input
+                    autoComplete="off"
+                    type="password"
+                    value={token}
+                    onChange={(e) => password(e.target.value)}
+                  />
+                </label>
+              )}
             </>
           )}
           <small>

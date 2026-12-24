@@ -115,6 +115,10 @@
         try {
           if (title.endsWith(key)) {
             await send({ action: "current", key });
+          } else if (task.nextRoom) {
+            // The local task already recorded this permanent course replay
+            // address. It avoids depending on catalogue popup behaviour.
+            await send({ action: "savedRoom", key, target: task.nextRoom });
           } else {
             const { found } = await walk(key);
             if (!found || found.missing) throw Error("当前目录找不到这一节");
