@@ -79,11 +79,36 @@ export function queryPlan(all: Item[], s: State, q: string, current?: Item) {
   return { words, previous: follow ? previous : [], prior, selected, follow };
 }
 
+// Reassign citations before forwarding the previous exchange. A changed
+// permission or a removed reference invalidates the whole recap.
+export function priorMessages(
+  state: State,
+  all: Item[],
+  refs: Item[],
+  follow: boolean,
+  prior: string,
+) {
+  const last = state.chat.at(-1);
+  if (!follow || !prior || last?.local || !last?.refs?.length || last.user)
+    return [];
+  const allowed = new Set(
+    all.filter((t) => role(t.d, state) !== "仅阅读").map((t) => t.key),
+  );
+  if (!last.refs.every((k) => allowed.has(k))) return [];
+  const numbers = last.refs.map((k) => refs.findIndex((x) => x.key === k) + 1);
+  if (!numbers.some(Boolean)) return [];
+  const recap = last.text
+    .slice(0, 950)
+    .replace(/\[(\d+)\]/g, (_, n) =>
+      numbers[+n - 1] ? "[" + numbers[+n - 1] + "]" : "（上轮出处未引用）",
+    );
+  return [{ user: true, text: prior }, { text: recap }];
+}
+
 export function locate(pool: Item[], s: State, q: string, current?: Item) {
   const plan = queryPlan(pool, s, q, current);
   const showInventory = inventory.test(q);
-  const map =
-    overview.test(q) || !!(showInventory && overview.test(plan.prior));
+  const map = overview.test(q);
   const requested = chapterNo(q),
     section =
       sectionNo(q) ||
@@ -109,6 +134,29 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
     if (x && !strong.includes(x)) strong.push(x);
   };
   const terms = expand(q);
+  // A numbered result often occurs well inside a section, not on its first page.
+  const anchor = q.match(
+    /(例题?|定理|命题|定义|引理|推论)\s*(\d+(?:\.\d+){1,3})/,
+  );
+  const texts = pool.filter(
+    (x) => bookDocs.includes(x.d) && !omitted(s, x.d, x.i),
+  );
+  if (anchor) {
+    const label = anchor[1].replace("例题", "例") + anchor[2];
+    const found = texts.filter((x) => {
+      const raw = x.text.replace(/\s/g, "");
+      const i = raw.indexOf(label);
+      return i >= 0 && !/\d/.test(raw.charAt(i + label.length));
+    });
+    found
+      .sort(
+        (a, b) =>
+          Number(!a.text.includes("\n" + anchor[1])) -
+          Number(!b.text.includes("\n" + anchor[1])),
+      )
+      .slice(0, 2)
+      .forEach(add);
+  }
   if (/笔记|我记的|我的批注/.test(q)) {
     const annotated = pool.filter((x) => x.m.note?.trim());
     const ranked = rank(annotated, q);
@@ -130,7 +178,7 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
         : !current || d === current.d || bookDocs.length === 1)
     )
       add(at(Number(explicitPage[1] || explicitPage[2]) - 1));
-    const full = map || showInventory;
+    const full = map;
     const head = list.filter((h) => h.depth <= 1);
     const use =
       full &&
@@ -217,9 +265,22 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
     if (chapter && !section && (!isChapter || d === focus?.d))
       matches.slice(0, 6).forEach(add);
     if (chapter && !section && nameChapter === chapter) add(at(0));
-    if (showInventory && !head.length && d.pages.length) add(at(0));
-    if (showInventory && !map && role(d, s) === "教材")
-      add(at(list[0]?.i ?? 0));
+    if (
+      showInventory &&
+      !map &&
+      (!books.test(q) ||
+        role(d, s) === "教材" ||
+        !bookDocs.some((x) => role(x, s) === "教材"))
+    ) {
+      const currentText = d === current?.d ? at(current.i) : undefined;
+      const sample =
+        (currentText?.text.trim() && currentText) ||
+        head
+          .map((h) => at(h.i))
+          .find((x) => x?.text.trim() && !/目录|前言/.test(x.title)) ||
+        pool.find((x) => x.d === d && x.text.trim());
+      add(sample || at(0));
+    }
     if (
       map &&
       !head.length &&
@@ -253,6 +314,34 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
     );
     add(pages.find((x) => /定理.{0,18}stolz/i.test(x.text)) || pages[0]);
   }
+  // Follow the section opening to the actual theorem, examples and continuations.
+  if (methods.test(q) && !map && !chapter && !section) {
+    const evidence: Item[] = [];
+    const take = (x?: Item) => {
+      if (x && !evidence.includes(x)) evidence.push(x);
+    };
+    for (const pattern of [
+      /夹逼.{0,8}定理|定理.{0,12}夹逼/,
+      /夹逼.{0,200}例\d/,
+      /定理.{0,18}stolz/i,
+      /等价无穷小量?，?记为/,
+      /待定型.{0,10}除了/,
+      /定理.{0,16}l['’]?hospital/i,
+      /例.{0,35}taylor公式/i,
+    ]) {
+      const options = texts.filter((t) =>
+        pattern.test(t.text.replace(/\s/g, "")),
+      );
+      const x =
+        options.find((t) =>
+          strong.some((h) => h.d === t.d && h.i <= t.i && t.i - h.i <= 2),
+        ) || options[0];
+      take(x);
+      if (x && /taylor/i.test(pattern.source))
+        take(texts.find((t) => t.d === x.d && t.i === x.i + 1));
+    }
+    strong.splice(0, strong.length, ...new Set([...evidence, ...strong]));
+  }
   if (chapter && practice.test(q)) {
     const exercises = pool.filter(
       (x) =>
@@ -260,6 +349,16 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
         !omitted(s, x.d, x.i) &&
         /习题|例\s*\d+\./.test(x.text),
     );
+    for (const x of strong) {
+      const next = by.get(x.d.id + ":" + (x.i + 1));
+      if (
+        next &&
+        /习题/.test(x.context || "") &&
+        chapterNo(next.context || "") === chapter &&
+        !omitted(s, next.d, next.i)
+      )
+        related.push(next);
+    }
     related.push(...exercises.slice(0, 3));
   }
   const facts = docs
@@ -268,6 +367,14 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
   const counts = docs.filter((d) => d.ext === "lesson");
   const manifest =
     facts
+      .filter(
+        ({ r }) =>
+          !showInventory ||
+          map ||
+          !books.test(q) ||
+          r === "教材" ||
+          !facts.some((f) => f.r === "教材"),
+      )
       .slice(0, 30)
       .map(({ d, r }) => {
         const count = d.pages.filter((p) => p.text?.trim()).length;
@@ -287,7 +394,7 @@ export function locate(pool: Item[], s: State, q: string, current?: Item) {
         );
       })
       .join("\n") +
-    (counts.length
+    (counts.length && !(showInventory && books.test(q) && !map)
       ? "\n课堂回放 " +
         counts.filter((d) => !d.preview).length +
         " 讲，另有 " +
@@ -392,4 +499,34 @@ export function backfill(all: Item[], s: State, answer: string, refs: Item[]) {
     }
   }
   return [...found.values()];
+}
+
+// Preserve the generated text. Flag ambiguous OCR signs and attach the actual
+// passage start when a cited transcript lacks a visible time in the response.
+export function sourceChecks(
+  answer: string,
+  refs: Item[],
+  times: Record<string, number>,
+) {
+  const notes: string[] = [];
+  let warning = "";
+  if (
+    /(?:待定|未定)/.test(answer) &&
+    /(?:\\infty|∞)\s*(?:\\pm|±)\s*(?:\\infty|∞)/.test(answer)
+  )
+    warning =
+      "**符号核对**　下文的 ∞ ± ∞ 记法有歧义。正无穷减正无穷是未定式，正无穷加正无穷仍为正无穷。\n\n";
+  const seen = new Set<number>();
+  for (const m of answer.matchAll(/\[(\d+)\]/g)) {
+    const n = Number(m[1]);
+    const x = refs[n - 1];
+    if (!x?.stamp || seen.has(n)) continue;
+    seen.add(n);
+    const ms = times[x.key];
+    const start = Number.isFinite(ms)
+      ? new Date(ms).toISOString().slice(11, 19)
+      : x.stamp.slice(0, 8);
+    if (!answer.includes(start)) notes.push("回放 [" + n + "] · " + start);
+  }
+  return warning + (notes.length ? answer + "\n\n" + notes.join("\n") : answer);
 }

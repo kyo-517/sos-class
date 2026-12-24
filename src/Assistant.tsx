@@ -1,4 +1,10 @@
-import { backfill, queryPlan, type Branch } from "./context";
+import {
+  backfill,
+  sourceChecks,
+  priorMessages,
+  queryPlan,
+  type Branch,
+} from "./context";
 import { semesterAction, summary, supportedCourse } from "./Semester";
 import { semantic } from "./hybrid";
 import { stamp, readTime } from "./replay";
@@ -15,7 +21,7 @@ import {
 } from "lucide-react";
 import { useStudy } from "./main";
 import { api, type Item, type Message } from "./core";
-import { goalItems, localResult, role, isScope } from "./exam";
+import { refineContext, goalItems, localResult, role, isScope } from "./exam";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 
@@ -321,29 +327,37 @@ export function Assistant() {
     }
     const contextState = remember ? a.state : { ...a.state, chat: [] };
     const query = queryPlan(a.all, contextState, question, x);
-    const lookup = semantic(a.id, query.words);
-    let extra: string[] = [];
-    if (!copy && cloud && rewrite) {
-      try {
-        const reply = await api("ask?space=" + a.id, {
-          brief: true,
-          history: [],
-          prompt:
-            "从学习问题中提炼最多三个专业检索词。只输出 JSON 字符串数组。问题如下\n" +
-            question.slice(0, 450),
-        });
-        const terms = JSON.parse(reply.text);
-        if (Array.isArray(terms))
-          extra = terms
-            .filter(
-              (t) => typeof t === "string" && t.length > 1 && t.length <= 24,
-            )
-            .slice(0, 3);
-      } catch {
-        tell("扩展词不可用，已用本机结果。");
+    const { hits } = await semantic(a.id, query.words);
+    const plan =
+      !copy && cloud && rewrite
+        ? async (prompt: string) =>
+            (
+              await api("ask?space=" + a.id, {
+                brief: false,
+                history: [],
+                prompt,
+              })
+            ).text
+        : undefined;
+    let blocked = false;
+    let result;
+    try {
+      result = await refineContext(
+        a.all,
+        contextState,
+        question,
+        x,
+        hits,
+        plan,
+      );
+    } catch (e: any) {
+      tell(e.message + " 已保留首次检索结果。");
+      result = goalItems(a.all, contextState, question, x, hits);
+      if (/额度|403/.test(e.message)) {
+        local(true);
+        blocked = true;
       }
     }
-    const { hits } = await lookup;
     const {
       refs,
       prompt,
@@ -351,33 +365,24 @@ export function Assistant() {
       summary: retrieval,
       answer: report,
       follow,
-    } = goalItems(a.all, contextState, question, x, hits, extra);
-    const times: Record<string, number> = Object.fromEntries(
-      hits
-        .filter((h) => h.time != null && refs.some((r) => r.key === h.key))
-        .map((h) => [h.key, h.time!]),
-    );
+    } = result;
+    const times: Record<string, number> = {};
+    for (const h of hits)
+      if (
+        h.time != null &&
+        times[h.key] == null &&
+        refs.some((r) => r.key === h.key)
+      )
+        times[h.key] = h.time;
     const refKeys = new Set(refs.map((r) => r.key));
     const last = history.at(-1);
-    const oldNumbers = (last?.refs || []).map(
-      (k) => refs.findIndex((r) => r.key === k) + 1,
+    const messages = priorMessages(
+      contextState,
+      a.all,
+      refs,
+      follow,
+      query.prior,
     );
-    const historySafe =
-      follow &&
-      last?.refs?.length &&
-      last.refs.every((k) =>
-        a.all.some((t) => t.key === k && role(t.d, a.state) !== "仅阅读"),
-      );
-    const recap =
-      historySafe && !last?.local && oldNumbers.some(Boolean)
-        ? last.text
-            .slice(0, 950)
-            .replace(/\[(\d+)\]/g, (_, v) =>
-              oldNumbers[+v - 1]
-                ? "[" + oldNumbers[+v - 1] + "]"
-                : "（上轮出处未引用）",
-            )
-        : "";
     if (follow)
       for (const [key, t] of Object.entries(last?.times || {}))
         if (refKeys.has(key) && times[key] == null) times[key] = t;
@@ -394,13 +399,11 @@ export function Assistant() {
     set("");
     let answer = "";
     try {
-      if (cloud)
+      if (cloud && !blocked)
         answer = (
           await api("ask?space=" + a.id, {
             prompt,
-            history: recap
-              ? [{ user: true, text: query.prior }, { text: recap }]
-              : [],
+            history: messages,
           })
         ).text;
     } catch (e: any) {
@@ -448,6 +451,7 @@ export function Assistant() {
         answer += "\n\n本机补查到以下原页，请对照核实\n" + extra.join("\n");
       }
     }
+    if (!fallback) answer = sourceChecks(answer, refs, times);
     a.update((s) => ({
       ...s,
       chat: [
@@ -579,7 +583,7 @@ export function Assistant() {
               checked={rewrite}
               onChange={(e) => expand(e.target.checked)}
             />{" "}
-            让模型扩展检索词 · 额外调用 1 次
+            按需补查资料 · 最多额外调用 1 次
           </label>
         )}
         {a.docs.length > 0 && cloud && (

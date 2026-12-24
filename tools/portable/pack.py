@@ -60,7 +60,7 @@ def package(target):
         to = stage / (dest or file)
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, to)
-    for file in ["README.md","LICENSE","package.json","tools/README.md","tools/relay.mjs","tools/agent.mjs"]:
+    for file in ["README.md","LICENSE","package.json","tools/README.md","tools/configuration.md","tools/relay.mjs","tools/agent.mjs"]:
         copy(file)
     copy("tools/sos-class")
     (stage / "tools/sos-class").chmod(0o755)
