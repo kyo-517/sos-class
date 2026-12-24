@@ -1,4 +1,4 @@
-import { stamp, type Cue } from "./replay.ts";
+import { stamp, readTime, type Cue } from "./replay.ts";
 import type { Doc } from "./core.ts";
 export type Marker = Cue & { image?: string; ref?: string; note?: string };
 export type Chapter = {
@@ -12,6 +12,50 @@ export type Chapter = {
   note: string;
   transcript: string;
 };
+export type FrameSlide = { time: number; image: string };
+// Prefer a capture inside the chapter. If none was made, the previous stable
+// slide most likely remained on screen while the lecturer continued talking.
+export function lessonFrame(
+  start: string,
+  stop: string,
+  slides: FrameSlide[],
+): FrameSlide | undefined {
+  const from = readTime(start),
+    until = readTime(stop),
+    ordered = slides
+      .filter((slide) => slide.image && Number.isFinite(slide.time))
+      .sort((a, b) => a.time - b.time);
+  return (
+    ordered.find((slide) => slide.time >= from && slide.time < until) ||
+    ordered.filter((slide) => slide.time <= from).at(-1)
+  );
+}
+export function attachFrames<
+  T extends { start: string; stop: string; image?: string },
+>(parts: T[], slides: FrameSlide[]) {
+  const ordered = slides
+    .filter((slide) => slide.image && Number.isFinite(slide.time))
+    .sort((a, b) => a.time - b.time);
+  const used = new Set<number>();
+  const attached = parts.map((part) => {
+    const from = readTime(part.start),
+      until = readTime(part.stop);
+    const exact = ordered.findIndex(
+      (slide, i) => !used.has(i) && slide.time >= from && slide.time < until,
+    );
+    if (exact >= 0) used.add(exact);
+    const image =
+      part.image ||
+      (exact >= 0
+        ? ordered[exact].image
+        : lessonFrame(part.start, part.stop, ordered)?.image);
+    return { ...part, image };
+  });
+  return {
+    parts: attached,
+    extra: ordered.filter((_, i) => !used.has(i)),
+  };
+}
 const compact = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 function words(s: string) {
   const set = new Set<string>();

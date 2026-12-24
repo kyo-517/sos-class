@@ -760,6 +760,48 @@ textarea {
 .sheet h1 {
   margin: 12px 0 20px;
 }
+.lessonPage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.slideMissing {
+  min-height: 270px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 34px;
+  border: 1px dashed #c8d0e5;
+  border-radius: 12px;
+  background: #f7f9fd;
+  color: #69758f;
+  text-align: center;
+  white-space: normal;
+}
+.slideMissing b {
+  color: #3f4b67;
+  font-size: 18px;
+}
+.slideMissing p {
+  max-width: 520px;
+  margin: 0;
+  line-height: 1.8;
+}
+.transcript {
+  margin: 0 0 16px;
+}
+.transcript summary {
+  margin: 0;
+}
+.transcript p {
+  margin: 16px 0 0;
+  white-space: pre-wrap;
+  line-height: 2;
+  color: #57647d;
+}
 .sheet > svg,
 .graph svg {
   width: 100%;

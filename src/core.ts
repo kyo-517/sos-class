@@ -18,6 +18,7 @@ export type Page = {
   endStamp?: string;
   sourceKey?: string;
   image?: string;
+  transcript?: string;
 };
 export type Doc = {
   recording?: boolean;
@@ -78,7 +79,10 @@ export type State = {
   exam?: Exam;
   trail?: string[];
   studio?: StudioProgress;
-  progress: Record<string, { p: number; at: number; seen: number[]; cueMs?: number }>;
+  progress: Record<
+    string,
+    { p: number; at: number; seen: number[]; cueMs?: number }
+  >;
   marks: Record<string, Mark>;
   events: { type: string; at: number; fresh?: boolean }[];
   chat: Message[];
@@ -173,6 +177,14 @@ export const percent = (s: State, d: Doc) =>
   );
 export const due = (x: Item) => (x.m.due || 0) <= Date.now() && !!x.answer;
 export const wrong = (x: Item) => !!x.m.wrong && !x.m.level;
+// Transcript pages remain searchable and readable evidence, but do not become
+// cards just because they were scanned. Preserve cards the learner explicitly
+// edited, graded or got wrong.
+export function reviewCard(x: Item) {
+  if (!["lesson", "vtt", "srt"].includes(x.d.ext)) return true;
+  const m = x.m;
+  return !!(m.question || m.answer || m.due || m.wrong || m.level);
+}
 export function review(m: Mark, good: boolean, now = Date.now()) {
   const level = good ? (m.level || 0) + 1 : 0;
   return {
@@ -213,6 +225,7 @@ export function plan(all: Item[], state: State, now: number) {
     state.events.filter((e) => e.fresh && day(e.at) === day(now)).length;
   const eligible = all.filter(
     (x) =>
+      reviewCard(x) &&
       due(x) &&
       !isScope(role(x.d, state)) &&
       role(x.d, state) !== "仅阅读" &&

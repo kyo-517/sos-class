@@ -11,8 +11,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { role } from "../src/exam.ts";
 import { validate, studyData, limit } from "../src/share.ts";
-import { readTime, replaySource } from "../src/replay.ts";
-import { chapters } from "../src/chapters.ts";
+import { readTime, replaySource, stamp } from "../src/replay.ts";
+import { attachFrames, chapters } from "../src/chapters.ts";
 import { parse } from "./agent.js";
 import { bundle, studioDir } from "./studio.js";
 
@@ -47,6 +47,12 @@ export function inventory(home, s, docs, state) {
     lessons = bundle(root)?.lessons || [];
   const rows = [],
     seen = new Set();
+  const legacyCaptions = new Map();
+  if (fs.existsSync(s.root))
+    for (const name of fs.readdirSync(s.root)) {
+      const match = /^\d+-(.+)\.(?:vtt|srt)$/i.exec(name);
+      if (match) legacyCaptions.set(match[1], name);
+    }
   function add(kind, file, name, group = "", at = 0) {
     if (
       seen.has(file) ||
@@ -104,9 +110,18 @@ export function inventory(home, s, docs, state) {
         group,
       );
       const sub = path.join(home, "subtitles", s.id, d.name + ".vtt");
+      const imported = [".vtt", ".srt"]
+        .map((suffix) => path.join(home, "subtitles", s.id, d.base + suffix))
+        .find(regular);
+      const legacy = legacyCaptions.get(d.name);
       add(
         "完整字幕",
-        regular(sub) ? sub : path.join(folder, d.base + ".vtt"),
+        regular(sub)
+          ? sub
+          : imported ||
+              (legacy
+                ? path.join(s.root, legacy)
+                : path.join(folder, d.base + ".vtt")),
         d.name + ".vtt",
         group,
       );
@@ -369,13 +384,14 @@ export async function receive(req, home, preview) {
     root = path.join(home, id),
     space = { id, root, name: m.pack.name + " · 同学分享" };
   const archive = path.join(home, "replays", id),
-    frames = path.join(home, "frames", id);
+    frames = path.join(home, "frames", id),
+    captions = path.join(home, "subtitles", id);
   const cleanup = () => {
-    for (const dir of [root, archive, frames])
+    for (const dir of [root, archive, frames, captions])
       fs.rmSync(dir, { force: true, recursive: true });
   };
   try {
-    for (const dir of [root, archive, frames])
+    for (const dir of [root, archive, frames, captions])
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const groups = new Map(),
       targets = [];
@@ -398,7 +414,7 @@ export async function receive(req, home, preview) {
         g.title = path.parse(f.name).name;
         dest = path.join(archive, g.base + "." + suffix);
       } else if (f.kind === "完整字幕") {
-        g.caption = dest;
+        g.caption = path.join(captions, g.base + "." + suffix);
         g.room = f.room;
         g.title = path.parse(f.name).name;
       } else if (f.kind === "课堂截图") {
@@ -406,7 +422,8 @@ export async function receive(req, home, preview) {
         g.slides.push({ image, time: f.at, text: "课堂画面" });
         g.title ??= path.parse(f.name).name;
       }
-      const handle = await fs.promises.open(dest, "wx", 0o600);
+      const target = f.kind === "完整字幕" ? g.caption : dest;
+      const handle = await fs.promises.open(target, "wx", 0o600);
       try {
         for (let left = f.size; left > 0; left -= chunk) {
           const plain = decrypt(
@@ -472,21 +489,18 @@ export async function receive(req, home, preview) {
           stop: "",
           source: "同学分享",
         });
-      for (const slide of slides) {
-        const part = parts.find(
-          (p) =>
-            readTime(p.start) <= slide.time &&
-            slide.time < readTime(p.stop || "0"),
-        );
-        if (part && !part.image) part.image = slide.image;
-        else
-          parts.push({
-            title: "课堂画面",
-            start: new Date(slide.time).toISOString().slice(11, 23),
-            stop: "",
-            image: slide.image,
-          });
-      }
+      const framed = attachFrames(parts, slides);
+      parts.splice(0, parts.length, ...framed.parts);
+      for (const slide of framed.extra)
+        parts.push({
+          title: "课堂画面",
+          start: stamp(slide.time),
+          stop: "",
+          source: "课堂截图",
+          note: "",
+          transcript: "",
+          image: slide.image,
+        });
       parts.sort((a, b) => readTime(a.start) - readTime(b.start));
       const data = {
         title: g.title,

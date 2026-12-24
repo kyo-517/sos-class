@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chapters } from "../src/chapters.ts";
+import { attachFrames, chapters, lessonFrame } from "../src/chapters.ts";
 import {
   clean,
   parseSubtitles,
@@ -63,6 +63,33 @@ test("Pure subtitles split on transitions and leave poor matches blank", () => {
   assert.equal(data.length, 2);
   assert.ok(data.every((c) => !c.ref));
 });
+test("class frames cover ongoing slides and preserve extra slide changes", () => {
+  const slides = [
+    { time: 10000, image: "first" },
+    { time: 65000, image: "second" },
+    { time: 70000, image: "third" },
+  ];
+  const framed = attachFrames(
+    [
+      { start: "00:00:00.000", stop: "00:01:00.000" },
+      { start: "00:01:00.000", stop: "00:01:05.000" },
+      { start: "00:01:05.000", stop: "00:01:12.000" },
+    ],
+    slides,
+  );
+  assert.deepEqual(
+    framed.parts.map((part) => part.image),
+    ["first", "first", "second"],
+  );
+  assert.deepEqual(
+    framed.extra.map((slide) => slide.image),
+    ["third"],
+  );
+  assert.equal(
+    lessonFrame("00:01:00.000", "00:01:05.000", slides)?.image,
+    "first",
+  );
+});
 test("ASR uses token offsets when available", () => {
   const r = splitSpeech(
     { text: "甲。乙", tokens: ["甲", "。", "乙"], timestamps: [0, 0.4, 1] },
@@ -85,9 +112,16 @@ test("Transfer estimates exclude archived videos and distinguish partial files",
 test("Replay links preserve the source time and reject unrelated or signed URLs", async () => {
   const { replayLink } = await import("../src/replay.ts");
   const os = "http://192.168.181.238:8081/videos/lesson_video_0123abcd.mp4";
-  const room = "https://look.tongji.edu.cn/livingroom?course_id=1&sub_id=2&tenant_code=3";
+  const room =
+    "https://look.tongji.edu.cn/livingroom?course_id=1&sub_id=2&tenant_code=3";
   assert.equal(replayLink(os, 72150), os + "#t=72");
   assert.equal(replayLink(room, 72150), room + "#sos-time=72");
-  for (const url of [room + "&token=x", os + "?sig=x", os + "/../x", "https://example.org/", undefined])
+  for (const url of [
+    room + "&token=x",
+    os + "?sig=x",
+    os + "/../x",
+    "https://example.org/",
+    undefined,
+  ])
     assert.equal(replayLink(url, 0), undefined);
 });

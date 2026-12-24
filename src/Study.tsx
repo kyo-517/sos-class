@@ -20,7 +20,15 @@ import { Title } from "./ExamViews";
 import { headings, omitted, atPage, role, isScope } from "./exam";
 import { useStudy } from "./main";
 import { ListenHere } from "./Studio";
-import { api, linked, wrong, review, type Item, type Stroke } from "./core";
+import {
+  api,
+  linked,
+  wrong,
+  review,
+  reviewCard,
+  type Item,
+  type Stroke,
+} from "./core";
 
 function Pdf({ x }: { x: Item }) {
   const a = useStudy(),
@@ -226,7 +234,11 @@ export function Reader() {
           <a
             className="btn soft"
             href={replayLink(d.room, a.cueTime ?? readTime(x.stamp || "0"))}
-            title={d.room.endsWith(".mp4") ? "课程专站 · 需校园网或 VPN" : "学校平台 · 登录并启用 SOS Class 扩展可自动定位"}
+            title={
+              d.room.endsWith(".mp4")
+                ? "课程专站 · 需校园网或 VPN"
+                : "学校平台 · 登录并启用 SOS Class 扩展可自动定位"
+            }
             rel="noopener noreferrer"
             target="_blank"
           >
@@ -327,17 +339,30 @@ export function Reader() {
                 alt={d.name}
                 src={"/api/file?space=" + a.id + "&id=" + d.id}
               />
+            ) : d.ext === "lesson" ? (
+              <article className="lessonPage">
+                <small>{x.stamp || "课堂回放"}</small>
+                <h1>{x.title}</h1>
+                {x.image ? (
+                  <img
+                    src={"/api/frame?space=" + a.id + "&id=" + x.image}
+                    alt="这一段对应的课堂课件画面"
+                  />
+                ) : (
+                  <div className="slideMissing" role="status">
+                    <EyeOff size={30} />
+                    <b>这一段没有可用的课件画面</b>
+                    <p>
+                      当时可能没有切页，或自动截取没有找到清晰稳定的画面。
+                      课堂文字稿保留在下方，也可以直接回听原声。
+                    </p>
+                  </div>
+                )}
+              </article>
             ) : (
               <article>
                 <small>{x.stamp || d.course}</small>
                 <h1>{x.title}</h1>
-                {x.image && (
-                  <img
-                    style={{ width: "100%" }}
-                    src={"/api/frame?space=" + a.id + "&id=" + x.image}
-                    alt="章节画面"
-                  />
-                )}
                 {x.text.startsWith(x.title + "\n")
                   ? x.text.slice(x.title.length + 1)
                   : x.text || "未读取到文字，请将图片课件导出为 PDF。"}
@@ -381,6 +406,16 @@ export function Reader() {
               </svg>
             )}
           </div>
+          {d.ext === "lesson" && x.transcript && (
+            <details
+              className="panel transcript"
+              key={"transcript-" + x.key}
+              open={!x.image}
+            >
+              <summary>课堂文字稿 · 自动转写</summary>
+              <p>{x.transcript}</p>
+            </details>
+          )}
           <section className="panel prose">
             <div className="row between">
               <h2>本页考点</h2>
@@ -552,6 +587,7 @@ export function Review() {
   const mode = a.reviewMode,
     queue = (mode === "到期复习" ? a.today : a.all).filter(
       (x) =>
+        reviewCard(x) &&
         x.answer &&
         !done.includes(x.key) &&
         (mode !== "错题" || wrong(x)) &&
@@ -599,7 +635,7 @@ export function Review() {
         </select>
         <small>
           每日新增最多 {a.state.studio?.goal ?? 12} 张 ·
-          优先复习到期卡和已读内容
+          优先复习到期卡和已读内容 · 字幕与逐字稿不自动生成闪卡
         </small>
       </div>
       <section className="panel flash">

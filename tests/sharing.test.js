@@ -187,6 +187,42 @@ test("full package streams multiple records, previews without writes and rolls b
     ),
   );
   assert.equal(lesson.details.cues[0].text, "进程和线程");
+  assert.equal(
+    readdirSync(path.join(home, result.space.id)).some((name) =>
+      /\.(vtt|srt)$/i.test(name),
+    ),
+    false,
+    "原始字幕不应留在课程目录并被再次扫描成逐条闪卡",
+  );
+  assert(
+    readdirSync(path.join(home, "subtitles", result.space.id)).some((name) =>
+      name.endsWith(".vtt"),
+    ),
+  );
+  const base = readdirSync(dir)
+    .find((name) => name.endsWith(".lesson.json"))
+    .slice(0, -".lesson.json".length);
+  const reshare = inventory(
+    home,
+    result.space,
+    [
+      {
+        id: "lesson",
+        name: lesson.title,
+        ext: "lesson",
+        course: "课堂回放",
+        base,
+        mediaExt: lesson.mediaExt,
+        pages: [],
+      },
+    ],
+    empty,
+  );
+  assert.deepEqual(
+    reshare.map((row) => row.kind).sort(),
+    ["回放", "完整字幕"].sort(),
+    "导入后的课程再次分享时仍应带回复放和字幕",
+  );
   assert.deepEqual(result.state.chat, []);
 });
 

@@ -11,6 +11,8 @@ import { prepare, nearest } from "./vectors.js";
 import { settings, verifyModel } from "./model.js";
 import { restore, recognize } from "./scan.js";
 import { concept } from "./agent.js";
+import { lessonFrame } from "../src/chapters.ts";
+import { readTime } from "../src/replay.ts";
 import {
   streamFile,
   studioDir,
@@ -70,6 +72,20 @@ const archive = (s) => path.join(home, "replays", s.id);
 async function scan(s) {
   const docs = s.id === "demo" ? demo().docs : [],
     errors = [];
+  const receivedCaptions = new Set();
+  if (s.id !== "demo" && fs.existsSync(archive(s))) {
+    for (const name of fs
+      .readdirSync(archive(s))
+      .filter((n) => n.endsWith(".lesson.json"))) {
+      try {
+        const info = read(path.join(archive(s), name), null);
+        if (info?.automatic && info.details?.cues?.length)
+          receivedCaptions.add(info.title);
+      } catch {
+        // A damaged replay is reported by the lesson scan below.
+      }
+    }
+  }
   async function walk(root) {
     for (const f of await fs.promises.readdir(root, { withFileTypes: true })) {
       if (f.name.startsWith(".") || ["node_modules", "dist"].includes(f.name))
@@ -80,6 +96,15 @@ async function scan(s) {
         continue;
       }
       if (!f.isFile() || !supported.test(f.name)) continue;
+      // Older recipients kept imported subtitle copies beside the course.
+      // They are already represented by the lesson transcript, so do not
+      // index every cue again as a separate study document.
+      if (
+        root === s.root &&
+        /^\d+-.*\.(?:vtt|srt)$/i.test(f.name) &&
+        receivedCaptions.has(path.parse(f.name.replace(/^\d+-/, "")).name)
+      )
+        continue;
       try {
         const stat = fs.statSync(file);
         if (stat.size > 100 * 1024 * 1024) throw Error("文件超过 100 MB");
@@ -145,12 +170,24 @@ async function scan(s) {
             recorded.set(file, {
               rows: info.details.cues.map((c) => [c.time, c.end, c.text]),
             });
+          const slides = [
+            ...(info.details?.slides || []).filter(
+              (slide) => slide?.image && Number.isFinite(slide.time),
+            ),
+            ...info.chapters
+              .filter((chapter) => chapter.image)
+              .map((chapter) => ({
+                time: readTime(chapter.start),
+                image: chapter.image,
+              })),
+          ];
           const pages = info.chapters.map((c) => ({
             title: c.title,
             stamp: c.start,
             endStamp: c.stop,
             sourceKey: c.ref,
-            image: c.image,
+            image: c.image || lessonFrame(c.start, c.stop, slides)?.image,
+            transcript: c.transcript,
             text: [
               c.title,
               c.start + " – " + c.stop,

@@ -6,7 +6,15 @@ import path from "node:path";
 import http from "node:http";
 import { once } from "node:events";
 import { addStudyData, studioAsset, studioDir } from "../server/studio.js";
-import { empty, items, rank, linked, plan, review } from "../src/core.ts";
+import {
+  empty,
+  items,
+  plan,
+  rank,
+  linked,
+  review,
+  reviewCard,
+} from "../src/core.ts";
 import {
   goalItems,
   localResult,
@@ -165,4 +173,48 @@ test("imported captions are suggested only with a strong match", () => {
   const all = items(files, empty);
   assert.ok(goalItems(all, empty, "这页", all[0]).refs.includes(all[2]));
   assert.ok(!goalItems(all, empty, "这页", all[1]).refs.includes(all[2]));
+});
+test("class transcripts stay readable without becoming automatic flashcards", () => {
+  const lesson = doc("lesson", "第一讲", "lesson", [
+    "首先我们来思考几个问题，什么样的东西算是内核？",
+  ]);
+  lesson.pages[0].stamp = "00:00:00.600";
+  const captions = doc("captions", "第一讲字幕", "vtt", [
+    "接下来看页表怎样完成地址转换？",
+  ]);
+  const slides = doc("slides", "课件", "pdf", [
+    "第一页用于证明课件本身仍然可以作为学习内容。",
+    "第二页用于证明课件页面仍然可以正常进入闪卡复习队列。",
+  ]);
+  const state = {
+    ...empty,
+    progress: {
+      lesson: { p: 0, at: 1, seen: [0] },
+      captions: { p: 0, at: 1, seen: [0] },
+    },
+  };
+  const all = items([lesson, captions, slides], state);
+  assert.deepEqual(
+    all.filter(reviewCard).map((x) => x.key),
+    ["slides:0", "slides:1"],
+  );
+  assert.deepEqual(
+    plan(all, state, Date.now()).map((x) => x.key),
+    ["slides:1"],
+  );
+
+  const edited = {
+    ...state,
+    marks: {
+      "lesson:0": {
+        question: "内核的作用是什么？",
+        answer: "管理处理器、内存与设备等资源。",
+      },
+    },
+  };
+  assert.ok(
+    plan(items([lesson, captions, slides], edited), edited, Date.now()).some(
+      (x) => x.key === "lesson:0",
+    ),
+  );
 });
