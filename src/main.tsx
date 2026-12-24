@@ -33,6 +33,7 @@ import {
   Menu,
   Check,
   RefreshCw,
+  Target,
 } from "lucide-react";
 import {
   api,
@@ -56,6 +57,9 @@ import { GeneratePlan, Chapters, ExamForm, Purpose } from "./ExamViews";
 import { Assistant, ModelForm } from "./Assistant";
 import { role } from "./exam";
 import { countLabel, docFace } from "./docMeta";
+import { ExamFocus } from "./ExamFocus";
+import { QuizView } from "./QuizView";
+import { activeExamSignals } from "./agent/exam-signals";
 
 const nav = [
   ["今日复习", LayoutDashboard],
@@ -65,7 +69,13 @@ const nav = [
   ["笔记与错题", NotebookPen],
   ["回放与录制", Video],
 ] as const;
-const titles = [...nav.map((x) => x[0]), "阅读课件", "空间设置"];
+const titles = [
+  ...nav.map((x) => x[0]),
+  "阅读课件",
+  "空间设置",
+  "考试重点",
+  "模拟作答",
+];
 export const colors = [
   "#5864f5",
   "#11ae90",
@@ -494,6 +504,29 @@ function App() {
             知识图谱
           </button>
           <button
+            className={a.view === 8 ? "active" : ""}
+            onClick={() => a.go(8)}
+          >
+            <Target />
+            考试重点
+            {!!activeExamSignals(a.state).length && (
+              <em>{activeExamSignals(a.state).length}</em>
+            )}
+          </button>
+          <button
+            className={a.view === 9 ? "active" : ""}
+            onClick={() => a.go(9)}
+          >
+            <BrainCircuit />
+            模拟作答
+            {a.state.agent?.quiz?.status === "answering" && (
+              <em>
+                {a.state.agent.quiz.index + 1}/
+                {a.state.agent.quiz.questions.length}
+              </em>
+            )}
+          </button>
+          <button
             className={a.view === 5 ? "active" : ""}
             onClick={() => a.go(5)}
           >
@@ -602,6 +635,8 @@ function App() {
                   <Capture />,
                   <Reader />,
                   <SettingsView />,
+                  <ExamFocus />,
+                  <QuizView />,
                 ][a.view]
               }
             </>
@@ -627,7 +662,7 @@ function App() {
                 {
                   {
                     share: "分享与导入",
-                    upload: courseName(a.space?.name) + " · 资料与范围",
+                    upload: "导入课程资料",
                     spaces: "切换工作区",
                     add: "新建本地工作区",
                     generate: "生成复习清单",
@@ -984,9 +1019,12 @@ function Manage() {
           onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
+            const agentBuild = String(data.get("agentBuild") || "local");
             try {
               const r = await api("spaces", Object.fromEntries(data));
-              a.switchSpace(r.spaces.at(-1).id);
+              const created = r.spaces.at(-1).id;
+              localStorage.setItem("agent-build-" + created, agentBuild);
+              a.switchSpace(created);
             } catch (e: any) {
               setErr(e.message);
             }
@@ -997,6 +1035,44 @@ function Manage() {
           <p>
             留空将创建独立目录。已有文件夹会递归扫描，子目录名用作课程名。请只选择希望索引的课程目录。
           </p>
+          <fieldset className="agentSetup">
+            <legend>知识库搭建方式</legend>
+            <label>
+              <input
+                type="radio"
+                name="agentBuild"
+                value="local"
+                defaultChecked
+              />
+              <span>
+                <b>Agent 自动搭建</b>
+                <small>扫描完成后离线提取概念、公式和关系，不调用模型。</small>
+              </span>
+            </label>
+            <label className={!a.config.model ? "disabled" : ""}>
+              <input
+                type="radio"
+                name="agentBuild"
+                value="ai"
+                disabled={!a.config.model}
+              />
+              <span>
+                <b>Agent 自动搭建并整理</b>
+                <small>
+                  {a.config.model
+                    ? `先生成本地图谱，再由 ${a.config.model} 补充学习线索与关系。`
+                    : "先在空间设置接入模型后可选。"}
+                </small>
+              </span>
+            </label>
+            <label>
+              <input type="radio" name="agentBuild" value="off" />
+              <span>
+                <b>暂不自动搭建</b>
+                <small>以后可在“知识图谱”中手动让 Agent 搭建。</small>
+              </span>
+            </label>
+          </fieldset>
           <button className="btn primary">创建工作区</button>
         </form>
       )}
@@ -1016,8 +1092,8 @@ function SettingsView() {
         新建工作区
       </button>
       <ModelForm />
-      <button className="btn soft" onClick={() => a.setModal("exam")}>
-        设置考试日期与复习要求
+      <button className="btn soft" onClick={() => a.go(8)}>
+        考试日期、官方范围与重点
       </button>
       <h3>课堂回放</h3>
       <p>

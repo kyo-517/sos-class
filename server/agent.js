@@ -3,6 +3,7 @@ import { XMLParser } from "fast-xml-parser";
 import { loadPdfjs } from "./pdfjs.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractFormulaCandidates } from "../src/formula.ts";
 
 const pdfRoot = dirname(
   fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")),
@@ -19,9 +20,7 @@ export function concept(raw, fallback, stamp = "") {
     .filter(Boolean);
   const title = lines[0]?.split(/[。！？：:]/)[0].slice(0, 52) || fallback;
   const body = lines.slice(1).join("\n") || text;
-  const formula = lines
-    .filter((x) => /[=∑∫≈→∝≤≥]|\$.*\$/.test(x) && x.length < 220)
-    .slice(0, 5);
+  const formula = extractFormulaCandidates(text);
   const answer =
     body
       .split(/(?<=[。！？])|\n/)
@@ -37,14 +36,20 @@ export function concept(raw, fallback, stamp = "") {
   const question = definition
     ? "什么是「" + definition[1].replace(/^[•·\s]+/, "") + "」？"
     : formula.length
-      ? "「" + title + "」涉及什么公式或关系？各符号代表什么？"
+      ? "请写出「" + title + "」中的公式或关系，并说明各符号代表什么。"
       : "如何解释「" + title + "」？请回忆本页的关键要点。";
   return {
     title,
     text,
     formula,
     question,
-    answer: (definition ? answer : body).slice(0, 800),
+    answer: [
+      ...formula.map((value) => "$" + value + "$"),
+      definition ? answer : body,
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 1200),
     stamp,
   };
 }

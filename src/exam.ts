@@ -8,6 +8,7 @@ import {
   normalize,
 } from "./retrieve.ts";
 import { wrong, type Doc, type State, type Item } from "./core.ts";
+import { activeExamSignals, examSignalPrompt } from "./agent/exam-signals.ts";
 
 export const roles = [
   "考纲",
@@ -289,7 +290,7 @@ export function goalItems(
       }
     }
   }
-  const refs = inventoryOnly
+  let refs = inventoryOnly
     ? strong.slice(0, 6)
     : chapterPractice && !structured
       ? [
@@ -341,6 +342,18 @@ export function goalItems(
                     : []),
                 ]),
               ].slice(0, targeted || paperQuestion ? 12 : 9);
+  const signals =
+    !inventoryOnly && !map && /考|重点|复习|题型|计划|安排|薄弱/.test(q)
+      ? activeExamSignals(s)
+      : [];
+  if (signals.length) {
+    const byKey = new Map(available.map((x) => [x.key, x]));
+    const signalRefs = signals
+      .flatMap((signal) => signal.evidence.map((evidence) => evidence.key))
+      .map((key) => byKey.get(key))
+      .filter((x): x is Item => !!x);
+    refs = [...new Set([...refs, ...signalRefs])].slice(0, 18);
+  }
   const tree = treeText(branches, refs);
   const activeTargets = (s.exam?.targets || [])
     .filter((t) => pool.some((x) => x.key === t.key))
@@ -455,6 +468,7 @@ export function goalItems(
     !examOnly && weak.length
       ? "近期错题 " + weak.map((t) => t.title).join("、")
       : "",
+    signals.length ? examSignalPrompt(signals) : "",
     study ||
     (map && !priority.length) ||
     examOnly ||
@@ -580,13 +594,45 @@ export function localResult(
       (body || x.m.note || "本页暂未识别文字")
     );
   });
-  const tasks = /重点|计划|复习|先学|安排/.test(q)
-    ? s.exam?.targets
-        ?.filter((t) => !t.done)
-        .slice(0, 4)
-        .map((t) => t.title + " · " + t.detail)
-        .join("\n")
-    : "";
+  const planning = /重点|计划|复习|先学|安排/.test(q);
+  const planRows: string[] = [];
+  if (planning) {
+    const hints = activeExamSignals(s).slice(0, 3);
+    if (hints.length)
+      planRows.push(
+        "回放考情线索（非官方范围，优先核对原声）：" +
+          hints.map((x) => x.title).join("；"),
+      );
+    const weak = refs
+      .filter(wrong)
+      .sort((a, b) => (b.m.wrong || 0) - (a.m.wrong || 0))
+      .slice(0, 3);
+    if (weak.length)
+      planRows.push(
+        "先处理错题：" +
+          weak
+            .map((x) => `${x.title}（累计错 ${x.m.wrong || 0} 次）`)
+            .join("；"),
+      );
+    const due = refs
+      .filter((x) => (x.m.due || 0) <= Date.now() && x.m.due)
+      .slice(0, 3);
+    if (due.length)
+      planRows.push("接着复习到期内容：" + due.map((x) => x.title).join("、"));
+    const targets = s.exam?.targets?.filter((t) => !t.done).slice(0, 3) || [];
+    if (targets.length)
+      planRows.push(
+        "再推进学习清单：" +
+          targets
+            .map((t) => t.title + (t.detail ? "（" + t.detail + "）" : ""))
+            .join("；"),
+      );
+    if (!planRows.length)
+      planRows.push(
+        "目前没有到期错题；先从本轮资料的第 1 个单元开始，完成后用闪卡自测。",
+      );
+  }
+  const tasks = planRows.join("\n");
   return (
     [
       tasks,

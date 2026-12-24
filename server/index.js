@@ -31,6 +31,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { parse, tutor } from "./agent.js";
 import { demo } from "./demo.js";
+import { researchConcept } from "./web-research.js";
 
 if (fs.existsSync(".env")) process.loadEnvFile(".env");
 const home = path.resolve(
@@ -111,7 +112,11 @@ async function scan(s) {
         const key = hash(file + ":" + stat.mtimeMs + ":" + stat.size);
         if (!cache.has(key)) {
           const ext = path.extname(file).slice(1).toLowerCase();
-          const entry = path.join(home, "index", "v4-" + key + ".json");
+          // v7 tightens reliability gates for OCR formulas and explanations.
+          // v5 added Unicode/LaTeX formula extraction and richer formula
+          // answers. A new prefix forces existing uploads to be re-read once
+          // from their original files instead of retaining old text-only data.
+          const entry = path.join(home, "index", "v7-" + key + ".json");
           const pages =
             read(entry, null) ||
             (/^(png|jpe?g|webp)$/.test(ext)
@@ -396,6 +401,8 @@ http
         post && req.headers["content-type"] === "application/json"
           ? JSON.parse(bytes.toString())
           : {};
+      if (route === "/api/web-repair" && post)
+        return json(await researchConcept(body));
       if (bridge && body.action === "offer")
         return json(
           await offer(

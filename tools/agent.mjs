@@ -3,7 +3,33 @@ import { items, empty } from "../src/core.ts";
 import { goalItems, role } from "../src/exam.ts";
 import { hybrid } from "../src/hybrid.ts";
 import { readTime, stamp } from "../src/replay.ts";
-const url = "http://127.0.0.1:4317/api/";
+import {
+  applyMemoryCommand,
+  learningProfile,
+  profileText,
+} from "../src/agent/memory.ts";
+import {
+  applyWrongBookCommand,
+  wrongBookItems,
+} from "../src/agent/wrongbook.ts";
+import { frameworkOutline } from "../src/agent/framework.ts";
+import { callAgentTool } from "../src/agent/tools.ts";
+import {
+  knowledgeEnhancePrompt,
+  mergeKnowledgeEnhancement,
+} from "../src/agent/knowledge.ts";
+import {
+  activeExamSignals,
+  examSignalReply,
+  examSignalProbes,
+  extractExamSignals,
+  extractExamSignalsWithModel,
+  mergeExamSignals,
+} from "../src/agent/exam-signals.ts";
+import { answerQuiz, buildQuiz, startQuizText } from "../src/agent/tutor.ts";
+const url =
+  (process.env.SOS_CLASS_URL || "http://127.0.0.1:4317").replace(/\/+$/, "") +
+  "/api/";
 async function request(path, body) {
   const res = await fetch(url + path, {
     method: body ? "POST" : "GET",
@@ -71,21 +97,100 @@ const tools = [
     { course, q: string, limit: { type: "integer", minimum: 1, maximum: 20 } },
     ["course", "q"],
   ),
+  spec(
+    "profile",
+    "读取当前课程的阅读进度、到期复习、有效错题和用户明确保存的学习偏好。学习偏好不是课程证据。",
+    { course },
+    ["course"],
+  ),
+  spec(
+    "framework",
+    "从当前课程的考纲、教材或课件结构生成可跳转的学习路径。资料变化时重建，可由调用方选择保存。",
+    { course, save: { type: "boolean" } },
+    ["course"],
+  ),
+  spec(
+    "wrong_book",
+    "查看或更新本机错题本。add/remove 需要 target，target 应使用资料标题或其中可唯一定位的短语。",
+    {
+      course,
+      action: { type: "string", enum: ["list", "add", "remove"] },
+      target: { type: "string" },
+    },
+    ["course", "action"],
+  ),
+  spec(
+    "memory",
+    "查看、保存或忘记用户明确表达的学习偏好、目标和薄弱点。只保存到本机；不要从资料摘录中自动推断并写入。",
+    {
+      course,
+      action: { type: "string", enum: ["list", "add", "remove"] },
+      text: { type: "string" },
+    },
+    ["course", "action"],
+  ),
+  spec(
+    "knowledge",
+    "从当前课程的概念和公式搭建可跳转的知识网络。enhance 会调用当前已配置模型补充助记线索与关系；save 将结果写回课程状态。",
+    {
+      course,
+      enhance: { type: "boolean" },
+      save: { type: "boolean" },
+    },
+    ["course"],
+  ),
+  spec(
+    "exam_signals",
+    "查看、提取、确认或忽略课堂考情线索。extract 会先做关键词加向量检索，再从回放字幕保存老师原话和时间点；它只是复习线索，不是官方考纲。",
+    {
+      course,
+      action: {
+        type: "string",
+        enum: ["list", "extract", "confirm", "dismiss"],
+      },
+      q: { type: "string" },
+      id: { type: "string" },
+      model: { type: "boolean" },
+    },
+    ["course", "action"],
+  ),
+  spec(
+    "quiz",
+    "根据已保存的课堂考情线索和复习资料生成模拟题，保存逐题对答状态。start 开始；answer 提交答案、提示、跳过或退出模拟；status 查看进度。",
+    {
+      course,
+      action: { type: "string", enum: ["start", "answer", "status"] },
+      text: { type: "string" },
+      count: { type: "integer", minimum: 1, maximum: 8 },
+    },
+    ["course", "action"],
+  ),
 ];
 async function run(name, a) {
   const spec = tools.find((x) => x.name === name);
   if (!spec) throw Error("无此工具");
-  if (
-    !a ||
-    typeof a !== "object" ||
-    Object.keys(a).some(
-      (k) => !Object.hasOwn(spec.inputSchema.properties, k),
-    ) ||
-    spec.inputSchema.required.some(
-      (k) => typeof a[k] !== "string" || !a[k].trim(),
+  if (!a || typeof a !== "object" || Array.isArray(a)) throw Error("参数有误");
+  for (const [key, value] of Object.entries(a)) {
+    const rule = spec.inputSchema.properties[key];
+    if (!rule || value === undefined) throw Error("参数有误");
+    if (
+      rule.type === "string" &&
+      (typeof value !== "string" || (rule.enum && !rule.enum.includes(value)))
     )
-  )
-    throw Error("参数有误");
+      throw Error("参数有误");
+    if (rule.type === "integer" && !Number.isInteger(value))
+      throw Error("参数有误");
+    if (rule.type === "boolean" && typeof value !== "boolean")
+      throw Error("参数有误");
+  }
+  for (const key of spec.inputSchema.required) {
+    const rule = spec.inputSchema.properties[key];
+    if (
+      rule.type === "string" &&
+      (typeof a[key] !== "string" || !a[key].trim())
+    )
+      throw Error("参数有误");
+  }
   const { spaces } = await request("spaces");
   if (name === "courses") return spaces.map(({ name, id }) => ({ name, id }));
   const s = spaces.find(
@@ -118,6 +223,248 @@ async function run(name, a) {
   const all = items(docs, state).filter(
     (x) => state.exam?.roles?.[x.d.id] !== "仅阅读",
   );
+  if (name === "profile") {
+    const profile = learningProfile(all, state);
+    return { profile, summary: profileText(profile) };
+  }
+  if (name === "framework") {
+    const { value } = await callAgentTool("build_learning_framework", {
+      all,
+      state,
+    });
+    if (a.save && value.state !== state)
+      await request("state" + suffix, value.state);
+    return {
+      title: value.framework.title,
+      modules: value.framework.modules,
+      uncovered: value.framework.uncovered,
+      outline: frameworkOutline(value.framework, all, value.state),
+      saved: !!a.save,
+      view: state.exam?.outlines ? "existing" : "built-in",
+    };
+  }
+  if (name === "wrong_book") {
+    if (a.action === "list")
+      return {
+        items: [
+          ...wrongBookItems(all, state).map((x) => ({
+            key: x.key,
+            title: x.title,
+            kind: "资料页",
+            wrong: x.m.wrong,
+            due: x.m.due,
+          })),
+          ...Object.entries(state.agent?.knowledgeProgress || {}).flatMap(
+            ([id, mark]) => {
+              const node = state.agent?.knowledge?.nodes.find(
+                (x) => x.id === id,
+              );
+              return node && mark.wrong && !mark.level
+                ? [
+                    {
+                      key: "knowledge:" + id,
+                      title: node.title,
+                      kind: node.kind === "formula" ? "公式" : "知识点",
+                      wrong: mark.wrong,
+                      due: mark.due,
+                      refs: node.refs,
+                    },
+                  ]
+                : [];
+            },
+          ),
+        ],
+      };
+    if (!a.target?.trim()) throw Error("add/remove 需要 target");
+    const command =
+      a.action === "add"
+        ? `把${a.target}加入错题本`
+        : `把${a.target}从错题本移除`;
+    const result = applyWrongBookCommand(all, state, command);
+    if (!result) throw Error("无法解析错题本操作");
+    if (result.changed) await request("state" + suffix, result.state);
+    return { changed: result.changed, reply: result.reply, refs: result.refs };
+  }
+  if (name === "memory") {
+    if (["add", "remove"].includes(a.action) && !a.text?.trim())
+      throw Error("add/remove 需要 text");
+    const command =
+      a.action === "list"
+        ? "查看我的学习记忆"
+        : a.action === "add"
+          ? `记住：${a.text}`
+          : `忘记我的${a.text}`;
+    const result = applyMemoryCommand(state, command);
+    if (!result) throw Error("无法解析学习记忆操作");
+    if (result.changed) await request("state" + suffix, result.state);
+    return { changed: result.changed, reply: result.reply };
+  }
+  if (name === "knowledge") {
+    const { value } = await callAgentTool("build_knowledge_graph", {
+      all,
+      state,
+    });
+    let graph = value.graph;
+    let nextState = value.state;
+    if (a.enhance) {
+      const requestBody = knowledgeEnhancePrompt(graph, all);
+      if (requestBody.nodes.length >= 2) {
+        const answer = await request("ask" + suffix, {
+          prompt: requestBody.prompt,
+          history: [],
+          brief: false,
+        });
+        graph = mergeKnowledgeEnhancement(graph, answer.text);
+        nextState = {
+          ...nextState,
+          agent: { ...nextState.agent, knowledge: graph },
+        };
+      }
+    }
+    if (a.save && nextState !== state)
+      await request("state" + suffix, nextState);
+    const formulas = graph.nodes.filter((x) => x.kind === "formula");
+    return {
+      concepts: graph.nodes.filter((x) => x.kind !== "formula").length,
+      formulas: formulas.length,
+      nodes: graph.nodes.map((x) => ({
+        id: x.id,
+        kind: x.kind,
+        title: x.title,
+        formula: x.formula,
+        cue: x.cue,
+        refs: x.refs,
+      })),
+      edges: graph.edges.map((x) => ({
+        from: x.from,
+        to: x.to,
+        type: x.type,
+        label: x.label,
+        source: x.source,
+      })),
+      enhanced: !!graph.enhanced,
+      saved: !!a.save,
+    };
+  }
+  if (name === "exam_signals") {
+    if (a.action === "extract") {
+      if (!a.q?.trim()) throw Error("extract 需要 q");
+      let vector = false;
+      const ranked = new Map();
+      for (const probe of examSignalProbes(a.q)) {
+        const semantic = await request("semantic" + suffix, { q: probe }).catch(
+          () => ({ hits: [], enabled: false }),
+        );
+        vector ||= !!semantic.enabled;
+        for (const item of hybrid(all, state, probe, semantic.hits).list.slice(
+          0,
+          18,
+        ))
+          ranked.set(item.key, item);
+      }
+      let found = extractExamSignals([...ranked.values()], a.q);
+      let organizedByModel = false;
+      if (a.model && ranked.size) {
+        const organized = await extractExamSignalsWithModel(
+          [...ranked.values()],
+          async (prompt) =>
+            (
+              await request("ask" + suffix, {
+                prompt,
+                history: [],
+                brief: false,
+              })
+            ).text,
+        );
+        if (organized.length) {
+          found = organized;
+          organizedByModel = true;
+        }
+      }
+      const merged = mergeExamSignals(state, found);
+      if (merged.added || merged.updated)
+        await request("state" + suffix, merged.state);
+      return {
+        vector,
+        organizedByModel,
+        added: merged.added,
+        updated: merged.updated,
+        signals: found.map((x) => ({
+          ...x,
+          evidence: x.evidence.map((row) => ({
+            ...row,
+            document: all.find((item) => item.key === row.key)?.d.name,
+          })),
+        })),
+        reply: examSignalReply(activeExamSignals(merged.state)),
+      };
+    }
+    if (["confirm", "dismiss"].includes(a.action)) {
+      if (!a.id) throw Error("confirm/dismiss 需要 id");
+      const store = state.agent?.examSignals;
+      if (!store?.signals.some((x) => x.id === a.id)) throw Error("线索不存在");
+      const next = {
+        ...state,
+        agent: {
+          ...state.agent,
+          examSignals: {
+            ...store,
+            signals: store.signals.map((x) =>
+              x.id === a.id
+                ? {
+                    ...x,
+                    status: a.action === "confirm" ? "confirmed" : "dismissed",
+                    updatedAt: Date.now(),
+                  }
+                : x,
+            ),
+            updatedAt: Date.now(),
+          },
+        },
+      };
+      await request("state" + suffix, next);
+      return { changed: true, signals: activeExamSignals(next) };
+    }
+    const signals = activeExamSignals(state);
+    return { signals, reply: examSignalReply(signals) };
+  }
+  if (name === "quiz") {
+    if (a.action === "start") {
+      const quiz = buildQuiz(all, state, { count: a.count || 5 });
+      const next = { ...state, agent: { ...state.agent, quiz } };
+      await request("state" + suffix, next);
+      return {
+        started: quiz.questions.length > 0,
+        count: quiz.questions.length,
+        first: quiz.questions[0],
+        reply: startQuizText(quiz),
+      };
+    }
+    if (!state.agent?.quiz) throw Error("还没有进行中的模拟对答，请先 start");
+    if (a.action === "status") {
+      const quiz = state.agent.quiz;
+      return {
+        status: quiz.status,
+        current: quiz.index + 1,
+        total: quiz.questions.length,
+        answered: quiz.answers,
+      };
+    }
+    if (!a.text?.trim()) throw Error("answer 需要 text");
+    const result = answerQuiz(state.agent.quiz, a.text);
+    await request("state" + suffix, {
+      ...state,
+      agent: { ...state.agent, quiz: result.session },
+    });
+    return {
+      finished: result.finished,
+      reply: result.reply,
+      progress: {
+        current: result.session.index + (result.finished ? 0 : 1),
+        total: result.session.questions.length,
+      },
+    };
+  }
   const lessons = docs.filter(
     (d) => d.ext === "lesson" && all.some((x) => x.d === d),
   );

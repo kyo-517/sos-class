@@ -117,7 +117,7 @@ export function Today() {
         : days === 0
           ? "今天考试"
           : "距考试 " + days + " 天";
-  const setup = () => a.setModal("upload");
+  const setup = () => a.go(8);
   const demo = a.id === "demo";
   const heading = courseName(a.space?.name);
   const scanning = a.docs.some((d) => d.scanning);
@@ -477,6 +477,7 @@ export function ImportBox() {
   const [date, pick] = useState(a.state.exam?.date || ""),
     [notes, write] = useState(a.state.exam?.notes || "");
   const [course, name] = useState(""),
+    [knowledgeBuild, chooseBuild] = useState<"local" | "ai" | "off">("local"),
     [spaceId, setId] = useState(a.id);
   function add(list: FileList | null) {
     if (!list || status) return;
@@ -514,6 +515,7 @@ export function ImportBox() {
         });
         id = result.spaces.at(-1).id;
         setId(id);
+        localStorage.setItem("agent-build-" + id, knowledgeBuild);
       }
       const updates: Record<string, Role> = {},
         next = [...batch];
@@ -620,15 +622,43 @@ export function ImportBox() {
       )}
       <fieldset disabled={!!status} aria-busy={!!status}>
         {a.id === "demo" && (
-          <label className="intakeField">
-            <span>课程名称</span>
-            <input
-              aria-label="课程名称"
-              placeholder="例如：操作系统、数学分析"
-              value={course}
-              onChange={(e) => name(e.target.value)}
-            />
-          </label>
+          <>
+            <label className="intakeField">
+              <span>课程名称</span>
+              <input
+                aria-label="课程名称"
+                placeholder="例如：操作系统、数学分析"
+                value={course}
+                onChange={(e) => name(e.target.value)}
+              />
+            </label>
+            <label className="intakeField agentBuildChoice">
+              <span>创建后如何搭建知识库</span>
+              <select
+                aria-label="知识库搭建方式"
+                value={knowledgeBuild}
+                onChange={(e) =>
+                  chooseBuild(e.target.value as "local" | "ai" | "off")
+                }
+              >
+                <option value="local">
+                  Agent 自动搭建 · 本地提取概念、公式和关系
+                </option>
+                <option value="ai" disabled={!a.config.model}>
+                  Agent 自动搭建并整理 · 调用已配置模型
+                  {!a.config.model ? "（需先接入模型）" : ""}
+                </option>
+                <option value="off">暂不自动搭建 · 以后手动生成</option>
+              </select>
+              <small>
+                {knowledgeBuild === "ai"
+                  ? "先离线提取，再由模型补充助记线索与前置、应用、易混关系；不会改写公式原文。"
+                  : knowledgeBuild === "local"
+                    ? "无需模型。扫描完成后自动整理概念、公式和本地关系。"
+                    : "可随时到“知识图谱”让 Agent 搭建。"}
+              </small>
+            </label>
+          </>
         )}
         <label
           className="drop"
@@ -692,25 +722,29 @@ export function ImportBox() {
             )}
           </div>
         ))}
-        <label className="datePick">
-          考试日期（可选）
-          <input
-            type="date"
-            aria-label="考试日期"
-            value={date}
-            onChange={(e) => pick(e.target.value)}
-          />
-        </label>
-        <label>
-          考试范围与要求（可选）
-          <textarea
-            rows={3}
-            maxLength={2000}
-            value={notes}
-            onChange={(e) => write(e.target.value)}
-            placeholder="可选，例如重点练进程调度，死锁只考概念…"
-          />
-        </label>
+        {a.id === "demo" && (
+          <>
+            <label className="datePick">
+              官方考试日期（可选）
+              <input
+                type="date"
+                aria-label="考试日期"
+                value={date}
+                onChange={(e) => pick(e.target.value)}
+              />
+            </label>
+            <label>
+              官方范围与要求（可选）
+              <textarea
+                rows={3}
+                maxLength={2000}
+                value={notes}
+                onChange={(e) => write(e.target.value)}
+                placeholder="可选，例如第五章 §5–6 不考，优先练计算题…"
+              />
+            </label>
+          </>
+        )}
         {err && <p className="alert">{err}</p>}
         <div className="row between wrap">
           <button

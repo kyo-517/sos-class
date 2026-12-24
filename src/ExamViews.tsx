@@ -17,6 +17,10 @@ import {
   type Role,
 } from "./exam";
 import { countLabel, docFace } from "./docMeta";
+import {
+  activeExamSignals,
+  examSignalStrengthLabel,
+} from "./agent/exam-signals";
 
 export function Title({ d, i }: { d: Doc; i: number }) {
   const a = useStudy(),
@@ -130,41 +134,111 @@ export function Chapters() {
 }
 export function ExamForm() {
   const a = useStudy();
+  const signals = activeExamSignals(a.state);
+  const setSignalStatus = (id: string, status: "confirmed" | "dismissed") =>
+    a.update((s) => ({
+      ...s,
+      agent: {
+        ...s.agent,
+        examSignals: s.agent?.examSignals && {
+          ...s.agent.examSignals,
+          signals: s.agent.examSignals.signals.map((x) =>
+            x.id === id ? { ...x, status, updatedAt: Date.now() } : x,
+          ),
+          updatedAt: Date.now(),
+        },
+      },
+    }));
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        a.update((s) => ({
-          ...s,
-          exam: {
-            ...s.exam,
-            date: String(data.get("date")),
-            notes: String(data.get("notes")).trim(),
-          },
-        }));
-        a.setModal("");
-      }}
-    >
-      <label>
-        考试日期
-        <input name="date" type="date" defaultValue={a.state.exam?.date} />
-      </label>
-      <label>
-        复习要求
-        <textarea
-          rows={5}
-          name="notes"
-          maxLength={2000}
-          placeholder="例如只考第 1–3 章，优先练计算题，每天可用两小时…"
-          defaultValue={a.state.exam?.notes}
-        />
-      </label>
-      <p>
-        保存在当前工作区，提问时会一并参考。可在课程资料中调整每个文件的用途。
-      </p>
-      <button className="btn primary">保存要求</button>
-    </form>
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          a.update((s) => ({
+            ...s,
+            exam: {
+              ...s.exam,
+              date: String(data.get("date")),
+              notes: String(data.get("notes")).trim(),
+            },
+          }));
+          a.setModal("");
+        }}
+      >
+        <label>
+          考试日期
+          <input name="date" type="date" defaultValue={a.state.exam?.date} />
+        </label>
+        <label>
+          复习要求
+          <textarea
+            rows={5}
+            name="notes"
+            maxLength={2000}
+            placeholder="例如只考第 1–3 章，优先练计算题，每天可用两小时…"
+            defaultValue={a.state.exam?.notes}
+          />
+        </label>
+        <p>
+          保存在当前工作区，提问时会一并参考。可在课程资料中调整每个文件的用途。
+        </p>
+        <button className="btn primary">保存要求</button>
+      </form>
+      <section className="examSignals">
+        <h3>课堂考情线索</h3>
+        <p>
+          从回放字幕整理，只作为复习重点线索。正式范围仍以考纲、复习要求和老师后续通知为准。
+        </p>
+        {signals.map((signal) => {
+          const item = a.all.find((x) => x.key === signal.evidence[0]?.key);
+          return (
+            <article key={signal.id} className="examSignal">
+              <div className="row between wrap">
+                <b>{signal.title}</b>
+                <small>
+                  {examSignalStrengthLabel(signal.strength)}
+                  {signal.status === "confirmed" ? " · 已确认" : ""}
+                </small>
+              </div>
+              <p>{signal.summary}</p>
+              {signal.evidence[0] && (
+                <blockquote>“{signal.evidence[0].quote}”</blockquote>
+              )}
+              <div className="row wrap">
+                {item && (
+                  <button
+                    type="button"
+                    className="more"
+                    onClick={() => a.open(item.d, item.i)}
+                  >
+                    {item.d.name} ·{" "}
+                    {signal.evidence[0].time?.slice(0, 8) || item.stamp}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="more"
+                  onClick={() => setSignalStatus(signal.id, "confirmed")}
+                >
+                  确认保留
+                </button>
+                <button
+                  type="button"
+                  className="more"
+                  onClick={() => setSignalStatus(signal.id, "dismissed")}
+                >
+                  忽略这条
+                </button>
+              </div>
+            </article>
+          );
+        })}
+        {!signals.length && (
+          <small>还没有线索。可问助手：“回放里老师提过哪些考试重点？”</small>
+        )}
+      </section>
+    </>
   );
 }
 export function Purpose({ d }: { d: Doc }) {

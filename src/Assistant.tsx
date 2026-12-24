@@ -5,11 +5,36 @@ import {
   queryPlan,
   type Branch,
 } from "./context";
+import { frameworkRevision } from "./agent/framework";
+import {
+  buildKnowledgeGraph,
+  enhanceKnowledgeGraph,
+  knowledgeRevision,
+} from "./agent/knowledge";
+import {
+  classifyIntent,
+  ensureFramework,
+  personalPrompt,
+  runDirectAgent,
+} from "./agent/run";
+import {
+  activeExamSignals,
+  examSignalPrompt,
+  examSignalProbes,
+  examSignalReply,
+  extractExamSignalsWithModel,
+  extractExamSignals,
+  extractSignalsFromAnswer,
+  isExamSignalQuery,
+  mergeExamSignals,
+} from "./agent/exam-signals";
+import { answerQuiz, gradeQuizWithModel, isQuizResponse } from "./agent/tutor";
+import type { AgentIntent, AgentRun, AgentStep } from "./agent/types";
 import { semesterAction, summary, supportedCourse } from "./Semester";
 import { semantic } from "./hybrid";
 import { stamp, readTime } from "./replay";
 import { STUDIO } from "./Studio";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   Copy,
@@ -143,6 +168,31 @@ function SourceTree({
     </section>
   );
 }
+function AgentTrace({ run }: { run: AgentRun }) {
+  const total = run.steps.reduce((n, step) => n + step.ms, 0);
+  return (
+    <details className="agentTrace">
+      <summary>
+        <span>Agent · {run.label}</span>
+        <small>
+          {run.steps.length} 步 · {total} ms
+        </small>
+      </summary>
+      <ol>
+        {run.steps.map((step, i) => (
+          <li key={step.tool + i}>
+            <span>{step.label}</span>
+            <small>
+              {step.detail}
+              {step.detail ? " · " : ""}
+              {step.ms} ms
+            </small>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 function Response({ m }: { m: Message }) {
   const a = useStudy();
   const refs = (m.refs || []).map((k) => a.all.find((x) => x.key === k));
@@ -188,6 +238,7 @@ function Response({ m }: { m: Message }) {
   }
   return (
     <>
+      {m.agent && <AgentTrace run={m.agent} />}
       {m.retrieval ? (
         <small className="retrieved">
           {m.local ? "本机 · " : ""}
@@ -283,12 +334,181 @@ export function Assistant() {
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [history.length, busy, !!a.drawer]);
+  const docsRevision = useMemo(
+    () => (a.docs.length ? frameworkRevision(a.docs, a.state) : "empty"),
+    [a.docs, a.state.exam],
+  );
+  const prepared = useRef("");
+  useEffect(() => {
+    if (a.loading || docsRevision === "empty") return;
+    if (a.state.agent?.framework?.revision === docsRevision) return;
+    const key = a.id + ":" + docsRevision;
+    if (prepared.current === key) return;
+    prepared.current = key;
+    const ready = ensureFramework(a.all, a.state);
+    if (ready.state !== a.state)
+      a.update((state) => ({
+        ...state,
+        agent: { ...state.agent, framework: ready.framework },
+      }));
+  }, [a.id, a.loading, docsRevision]);
+  const knowledgeRev = useMemo(
+    () => (a.all.length ? knowledgeRevision(a.all) : "empty"),
+    [a.all],
+  );
+  const preparedKnowledge = useRef("");
+  useEffect(() => {
+    if (a.loading || knowledgeRev === "empty") return;
+    const mode = localStorage.getItem("agent-build-" + a.id);
+    if (!["local", "ai"].includes(mode || "")) return;
+    if (a.state.agent?.knowledge?.revision === knowledgeRev) return;
+    const key = [a.id, knowledgeRev, mode].join(":");
+    if (preparedKnowledge.current === key) return;
+    preparedKnowledge.current = key;
+    const local = buildKnowledgeGraph(a.all, a.state);
+    a.update((state) => ({
+      ...state,
+      agent: { ...state.agent, knowledge: local },
+    }));
+    if (mode === "ai" && a.config.model)
+      void enhanceKnowledgeGraph(
+        local,
+        a.all,
+        async (prompt) =>
+          (
+            await api("ask?space=" + a.id, {
+              prompt,
+              history: [],
+              brief: false,
+            })
+          ).text,
+      )
+        .then((enhanced) => {
+          if (!enhanced.enhanced) return;
+          a.update((state) =>
+            state.agent?.knowledge?.revision === local.revision
+              ? { ...state, agent: { ...state.agent, knowledge: enhanced } }
+              : state,
+          );
+        })
+        .catch((e) => console.warn("Agent 知识图谱增强未完成", e.message));
+  }, [a.id, a.loading, knowledgeRev]);
   async function send(copy = false) {
     const question = q.trim();
     if (!question || busy) return;
     wait(question);
     tell("");
     const command = question.replace(/[。？！?!\s]/g, "");
+    if (
+      !copy &&
+      a.state.agent?.quiz?.status === "answering" &&
+      isQuizResponse(a.state.agent.quiz, question)
+    ) {
+      let modelGrade:
+        { score: number; correct: boolean; feedback: string } | undefined;
+      const quizCommand = question.trim().replace(/[。！!\s]/g, "");
+      if (
+        cloud &&
+        !/^(?:提示|给点提示|跳过|不会|不知道|没思路|退出|结束|停止)/.test(
+          quizCommand,
+        )
+      )
+        try {
+          modelGrade = await gradeQuizWithModel(
+            a.state.agent.quiz.questions[a.state.agent.quiz.index],
+            question,
+            async (gradePrompt) =>
+              (
+                await api("ask?space=" + a.id, {
+                  prompt: gradePrompt,
+                  history: [],
+                  brief: true,
+                })
+              ).text,
+          );
+        } catch {
+          // Fall back to local key-point matching when the model endpoint is
+          // unavailable.
+        }
+      const result = answerQuiz(
+        a.state.agent.quiz,
+        question,
+        Date.now(),
+        modelGrade,
+      );
+      a.update((s) => ({
+        ...s,
+        agent: { ...s.agent, quiz: result.session },
+        chat: [
+          ...s.chat,
+          { user: true, text: question },
+          {
+            text: result.reply,
+            local: true,
+            refs: result.finished
+              ? undefined
+              : [
+                  ...new Set(
+                    result.session.questions
+                      .slice(result.session.index, result.session.index + 1)
+                      .flatMap((item) => item.refs),
+                  ),
+                ],
+            agent: {
+              intent: "quiz",
+              label: result.finished ? "模拟对答总结" : "判分与追问",
+              steps: [
+                {
+                  tool: "grade_and_tutor",
+                  label: "判分并生成反馈",
+                  detail: result.finished ? "本轮完成" : "继续下一题",
+                  ms: 0,
+                },
+              ],
+            },
+          },
+        ],
+      }));
+      set("");
+      wait("");
+      return;
+    }
+    if (!copy) {
+      const direct = await runDirectAgent({
+        all: a.all,
+        state: a.state,
+        question,
+        current: x,
+      });
+      if (direct) {
+        if (
+          direct.agent.intent === "knowledge" &&
+          !localStorage.getItem("agent-build-" + a.id)
+        )
+          localStorage.setItem("agent-build-" + a.id, "local");
+        a.update((s) => ({
+          ...s,
+          ...(direct.state
+            ? { marks: direct.state.marks, agent: direct.state.agent }
+            : {}),
+          chat: [
+            ...s.chat,
+            { user: true, text: question, local: true },
+            {
+              text: direct.text,
+              refs: direct.refs,
+              times: direct.times,
+              outline: direct.outline,
+              local: true,
+              agent: direct.agent,
+            },
+          ],
+        }));
+        set("");
+        wait("");
+        return;
+      }
+    }
     if (
       !copy &&
       supportedCourse(a.space?.name) &&
@@ -326,8 +546,18 @@ export function Assistant() {
       return;
     }
     const contextState = remember ? a.state : { ...a.state, chat: [] };
+    const steps: AgentStep[] = [];
     const query = queryPlan(a.all, contextState, question, x);
+    const recallAt = performance.now();
     const { hits } = await semantic(a.id, query.words);
+    steps.push({
+      tool: "dual_recall",
+      label: "双路召回与重排",
+      detail:
+        "关键词与关联扩展" +
+        (hits.length ? ` + 向量 ${hits.length} 个候选` : " · 向量索引未命中"),
+      ms: Math.max(0, Math.round(performance.now() - recallAt)),
+    });
     const plan =
       !copy && cloud && rewrite
         ? async (prompt: string) =>
@@ -341,6 +571,7 @@ export function Assistant() {
         : undefined;
     let blocked = false;
     let result;
+    const refineAt = performance.now();
     try {
       result = await refineContext(
         a.all,
@@ -358,6 +589,12 @@ export function Assistant() {
         blocked = true;
       }
     }
+    steps.push({
+      tool: "curate_evidence",
+      label: "补查并整理证据",
+      detail: `${result.refs.length} 处可追溯资料`,
+      ms: Math.max(0, Math.round(performance.now() - refineAt)),
+    });
     const {
       refs,
       prompt,
@@ -366,6 +603,66 @@ export function Assistant() {
       answer: report,
       follow,
     } = result;
+    const signalAt = performance.now();
+    let discoveredSignals: ReturnType<typeof extractExamSignals> = [];
+    let signalMode = "local";
+    if (isExamSignalQuery(question)) {
+      const signalRefs = [...refs];
+      for (const probe of examSignalProbes(question).slice(1)) {
+        const extra = await semantic(a.id, probe);
+        for (const hit of extra.hits.slice(0, 10)) {
+          const item = a.all.find((x) => x.key === hit.key);
+          if (item && !signalRefs.includes(item)) signalRefs.push(item);
+        }
+      }
+      discoveredSignals = extractExamSignals(signalRefs, question);
+      if (cloud && activeExamSignals(contextState).length === 0) {
+        try {
+          const organized = await extractExamSignalsWithModel(
+            signalRefs,
+            async (extractionPrompt) =>
+              (
+                await api("ask?space=" + a.id, {
+                  prompt: extractionPrompt,
+                  history: [],
+                  brief: false,
+                })
+              ).text,
+          );
+          if (organized.length) {
+            discoveredSignals = organized;
+            signalMode = "model";
+          }
+        } catch {
+          // Keep the grounded local extraction when the configured endpoint is
+          // unavailable or does not return valid structured evidence.
+        }
+      }
+    }
+    const mergedSignals = mergeExamSignals(contextState, discoveredSignals);
+    let signalState = mergedSignals.state;
+    if (isExamSignalQuery(question))
+      steps.push({
+        tool: "extract_exam_signals",
+        label: "整理课堂考情线索",
+        detail: discoveredSignals.length
+          ? `${signalMode === "model" ? "模型概括并校验原话" : "本地规则整理"} · ${mergedSignals.added} 条新增 · ${mergedSignals.updated} 条补充`
+          : "未发现新的明确考试表述",
+        ms: Math.max(0, Math.round(performance.now() - signalAt)),
+      });
+    const personal = await personalPrompt(a.all, signalState);
+    steps.push(personal.step);
+    const savedSignals = activeExamSignals(signalState);
+    const contextBlocks = [
+      personal.text,
+      examSignalPrompt(savedSignals),
+    ].filter(Boolean);
+    const modelPrompt = contextBlocks.length
+      ? prompt.replace(
+          "参考数据结束。用户问题",
+          contextBlocks.join("\n\n") + "\n参考数据结束。用户问题",
+        )
+      : prompt;
     const times: Record<string, number> = {};
     for (const h of hits)
       if (
@@ -388,7 +685,7 @@ export function Assistant() {
         if (refKeys.has(key) && times[key] == null) times[key] = t;
     if (copy) {
       try {
-        await navigator.clipboard.writeText(prompt);
+        await navigator.clipboard.writeText(modelPrompt);
         tell("问题和资料已复制");
       } catch {
         tell("无法访问剪贴板");
@@ -397,12 +694,13 @@ export function Assistant() {
       return;
     }
     set("");
+    const answerAt = performance.now();
     let answer = "";
     try {
       if (cloud && !blocked)
         answer = (
           await api("ask?space=" + a.id, {
-            prompt,
+            prompt: modelPrompt,
             history: messages,
           })
         ).text;
@@ -413,6 +711,11 @@ export function Assistant() {
     const fallback = !answer;
     if (fallback)
       answer = report || localResult(refs, question, contextState, hits);
+    if (fallback && discoveredSignals.length)
+      answer =
+        examSignalReply(discoveredSignals) +
+        "\n\n---\n\n原始检索结果：\n" +
+        answer;
     if (!fallback && refs.length) {
       let cited = false;
       answer = answer.replace(/\[(\d{1,3})\]/g, (str, n) => {
@@ -452,8 +755,52 @@ export function Assistant() {
       }
     }
     if (!fallback) answer = sourceChecks(answer, refs, times);
+    if (
+      !fallback &&
+      isExamSignalQuery(question) &&
+      discoveredSignals.length === 0
+    ) {
+      const answerSignals = extractSignalsFromAnswer(answer, refs);
+      if (answerSignals.length) {
+        const fromAnswer = mergeExamSignals(signalState, answerSignals);
+        if (fromAnswer.added || fromAnswer.updated) {
+          signalState = fromAnswer.state;
+          discoveredSignals = answerSignals;
+          const step = steps.find((row) => row.tool === "extract_exam_signals");
+          if (step)
+            step.detail = `从带引用回答整理并保存 · ${answerSignals.length} 条线索`;
+        }
+      }
+    }
+    const intent: AgentIntent = classifyIntent(question);
+    const labels: Record<AgentIntent, string> = {
+      answer: "资料问答",
+      locate: "知识定位",
+      framework: "搭建学习框架",
+      knowledge: "整理知识图谱",
+      quiz: "针对性模拟对答",
+      review: "个性化复习",
+      memory: "学习记忆",
+      wrongbook: "错题本",
+      blocked: "输入保护",
+    };
+    steps.push({
+      tool: fallback ? "compose_local_answer" : "generate_grounded_answer",
+      label: fallback ? "整理本地摘录" : "生成带出处回答",
+      detail: fallback ? "未调用模型" : `核对 ${refs.length} 处引用`,
+      ms: Math.max(0, Math.round(performance.now() - answerAt)),
+    });
+    const agent: AgentRun = { intent, label: labels[intent], steps };
     a.update((s) => ({
       ...s,
+      ...(signalState !== contextState
+        ? {
+            agent: {
+              ...s.agent,
+              examSignals: signalState.agent?.examSignals,
+            },
+          }
+        : {}),
       chat: [
         ...s.chat,
         { user: true, text: question, local: fallback },
@@ -464,6 +811,7 @@ export function Assistant() {
           local: fallback,
           retrieval: retrieval.replace(/\d+ 处来源$/, refs.length + " 处来源"),
           outline,
+          agent,
         },
       ],
     }));
@@ -478,9 +826,11 @@ export function Assistant() {
         "用本页出一道题，先不给答案。",
       ]
     : [
-        "根据考试范围画一张思维导图。",
-        "分析往年题，找出反复出现的题型。",
+        "搭建这门课的学习框架。",
+        "回放里老师提过哪些考试重点？",
+        "根据考情线索生成5道模拟题。",
         "根据我的错题安排今天的复习。",
+        "分析往年题，找出反复出现的题型。",
       ];
   const settings = () => {
     a.closeAssistant();
@@ -687,7 +1037,7 @@ export function Assistant() {
         </div>
         <small>
           {cloud
-            ? "发送资料清单、相关摘录与笔记。开启记忆时，追问会带上轮上下文。"
+            ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。开启“记住上文”时另带上轮对话。"
             : "仅在本机匹配资料，不调用模型。"}
         </small>
       </div>

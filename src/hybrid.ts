@@ -1,6 +1,7 @@
 import { api, type Item, type State } from "./core.ts";
 import { role, isScope } from "./exam.ts";
 import { connects, normalize, rank, queryText } from "./retrieve.ts";
+import { rerankCandidates } from "./rerank.ts";
 export type Match = { key: string; score: number; text: string; time?: number };
 export type Semantic = {
   hits: Match[];
@@ -182,7 +183,12 @@ export function hybrid(
         boost(y, 0.42 / (i + 1), "图谱");
     }
   }
-  const ranked = sorted();
+  const fused = sorted();
+  const ranked = rerankCandidates(
+    q,
+    fused.map((x) => ({ x, score: scores.get(x) || 0 })),
+    s,
+  ).map((row) => row.x);
   const types = [
     (x: Item) => ["pdf", "pptx"].includes(x.d.ext),
     (x: Item) => x.d.ext === "lesson",

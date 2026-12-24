@@ -1,4 +1,5 @@
-import { connects } from "./retrieve.ts";
+import { connects, normalize } from "./retrieve.ts";
+import type { AgentRun, AgentState } from "./agent/types.ts";
 export { rank } from "./retrieve.ts";
 import { role, isScope, omitted, type Exam } from "./exam.ts";
 export type Moment = { track: number; time: number; kind: "slide" | "section" };
@@ -57,6 +58,7 @@ export type Mark = {
   ocr?: string;
   question?: string;
   answer?: string;
+  formula?: string[];
 };
 export type Message = {
   retrieval?: string;
@@ -66,6 +68,7 @@ export type Message = {
   text: string;
   refs?: string[];
   times?: Record<string, number>;
+  agent?: AgentRun;
 };
 export type Listening = { track: number; time: number; at: number };
 export type StudioProgress = {
@@ -77,6 +80,7 @@ export type StudioProgress = {
   speed?: number;
 };
 export type State = {
+  agent?: AgentState;
   exam?: Exam;
   trail?: string[];
   studio?: StudioProgress;
@@ -140,6 +144,7 @@ export function items(docs: Doc[], state: State): Item[] {
         title: m.title || m.ocr?.split("\n")[0].slice(0, 50) || p.title,
         answer: m.answer || m.ocr || p.answer,
         question: m.question || p.question,
+        formula: m.formula ?? p.formula,
       };
     });
   });
@@ -245,8 +250,24 @@ export function plan(all: Item[], state: State, now: number) {
         x.d.ext === "md" ||
         (!x.stamp && x.text.length > 24 && !(x.d.ext === "pdf" && x.i === 0))),
   );
+  const signalWords = [
+    ...new Set(
+      (state.agent?.examSignals?.signals || [])
+        .filter((x) => x.status !== "dismissed")
+        .flatMap((x) => x.keywords)
+        .filter((x) => x.length >= 2),
+    ),
+  ];
+  const signalScore = (x: Item) => {
+    const text = normalize(x.title + " " + x.text + " " + (x.context || ""));
+    return signalWords.reduce(
+      (score, word) => score + Number(text.includes(word)),
+      0,
+    );
+  };
   fresh.sort(
     (a, b) =>
+      signalScore(b) - signalScore(a) ||
       Number(!!b.m.title) - Number(!!a.m.title) ||
       Number(b.d.ext === "quiz") - Number(a.d.ext === "quiz") ||
       Number(b.seen) - Number(a.seen) ||
