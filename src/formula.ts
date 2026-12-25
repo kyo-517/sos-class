@@ -205,7 +205,10 @@ function unicodeScripts(value: string) {
 
 export type LatexResult = { tex: string; converted: boolean; safe: boolean };
 
-export function formulaToLatex(input: string): LatexResult {
+export function formulaToLatex(
+  input: string,
+  delimited = false,
+): LatexResult {
   let value = cleanFormula(input);
   let converted = false;
   for (const [pattern, replacement] of symbols) {
@@ -228,7 +231,7 @@ export function formulaToLatex(input: string): LatexResult {
     tex: value,
     converted,
     safe:
-      likelyFormula(value) &&
+      (delimited || likelyFormula(value)) &&
       !/\\href|\\url|\\html|\\class|\\style/i.test(value),
   };
 }

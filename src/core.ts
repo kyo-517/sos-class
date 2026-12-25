@@ -59,6 +59,8 @@ export type Mark = {
   question?: string;
   answer?: string;
   formula?: string[];
+  explanation?: string;
+  keyPoints?: string[];
 };
 export type Message = {
   retrieval?: string;

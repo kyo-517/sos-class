@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Title } from "./ExamViews";
 import { MathFormula, MathText } from "./MathFormula";
+import { StudyCard } from "./StudyCard";
 import {
   buildKnowledgeGraph,
   enhanceKnowledgeGraph,
@@ -122,11 +123,9 @@ export function Reader() {
   const [tool, choose] = useState(""),
     [visible, toggle] = useState(true),
     [notes, show] = useState(true),
-    [stroke, set] = useState<Stroke>(),
-    [reveal, flip] = useState(false);
+    [stroke, set] = useState<Stroke>();
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    flip(false);
     set(undefined);
     const el = document.querySelector<HTMLElement>(".outline .active");
     if (el?.parentElement)
@@ -190,22 +189,6 @@ export function Reader() {
     const page = a.all.find((t) => t.key === k);
     if (page) a.jump(page);
   };
-  async function draft() {
-    try {
-      const prompt =
-        "根据以下课件页面设计一道有具体答案的考题并解答。只返回 JSON 对象，字段 question 和 answer 均为中文字符串。材料不足时明确说明。\n" +
-        x.text.slice(0, 4500);
-      const { text } = await api("ask?space=" + a.id, { prompt, history: [] });
-      const card = JSON.parse(
-        text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
-      );
-      if (typeof card.question !== "string" || typeof card.answer !== "string")
-        throw Error("模型返回的题目格式不正确");
-      a.mark(x.key, { question: card.question, answer: card.answer });
-    } catch (e: any) {
-      a.fail(e.message);
-    }
-  }
   function point(e: React.PointerEvent<SVGSVGElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     return [
@@ -288,7 +271,7 @@ export function Reader() {
       )}
       <div className={"reader " + (!notes ? "wide" : "")}>
         <div>
-          <div className="panel toolbar row">
+          <div className="panel toolbar readerToolbar row" aria-label="阅读工具">
             <button disabled={!i} onClick={() => a.open(d, i - 1)}>
               <ChevronLeft />
             </button>
@@ -340,9 +323,31 @@ export function Reader() {
             </button>
             <button
               className={notes ? "active" : ""}
+              title={
+                notes
+                  ? "隐藏右侧笔记与目录，进入更宽的专注阅读"
+                  : "显示右侧笔记与目录"
+              }
+              aria-pressed={notes}
               onClick={() => show(!notes)}
             >
-              笔记
+              {notes ? "收起侧栏" : "展开侧栏"}
+            </button>
+            <button
+              className="readerCardJump"
+              title="直接跳到本页讲解、记忆要点和自测题"
+              onClick={() => {
+                const reduced = window.matchMedia(
+                  "(prefers-reduced-motion: reduce)",
+                ).matches;
+                document.getElementById("page-study-card")?.scrollIntoView({
+                  behavior: reduced ? "auto" : "smooth",
+                  block: "start",
+                });
+              }}
+            >
+              <Sparkles />
+              学习卡
             </button>
           </div>
           <div className="sheet" ref={page}>
@@ -431,9 +436,12 @@ export function Reader() {
               <p>{x.transcript}</p>
             </details>
           )}
-          <section className="panel prose">
-            <div className="row between">
-              <h2>本页考点</h2>
+          <section id="page-study-card" className="panel prose studyPanel">
+            <div className="row between studyPanelHead">
+              <div>
+                <span className="studyPanelKicker">本页考点</span>
+                <h2>学习卡片</h2>
+              </div>
               {d.ext === "pdf" && a.config.vision && (
                 <button onClick={ocr}>
                   <ScanText size={16} />
@@ -441,79 +449,8 @@ export function Reader() {
                 </button>
               )}
             </div>
-            <p>{x.title}</p>
-            {!!x.formula.length && (
-              <div className="formulaStack">
-                {x.formula.map((f, n) => (
-                  <MathFormula key={n + f} source={f} block />
-                ))}
-                <small>
-                  公式由课件文字自动提取；排版异常时可在下方编辑校正。
-                </small>
-              </div>
-            )}
-            {m.ocr && <p>{m.ocr}</p>}
-            <h3>可能考题</h3>
-            {a.config.model && (
-              <button className="btn soft" onClick={draft}>
-                发送本页给模型并替换考题
-              </button>
-            )}
-            <p>
-              <MathText text={x.question} />
-            </p>
-            <div className="row wrap">
-              <button className="btn soft" onClick={() => flip(!reveal)}>
-                {reveal ? "收起答案" : "查看答案"}
-              </button>
-              <button
-                className="btn"
-                onClick={() => {
-                  a.mark(x.key, review(m, false));
-                  flip(true);
-                }}
-              >
-                {wrong(x) ? "已加入错题" : "加入错题"}
-              </button>
-            </div>
-            {reveal && (
-              <p>
-                <MathText
-                  text={x.answer || "暂无答案，请先识别文字或编辑卡片。"}
-                />
-              </p>
-            )}
-            <details key={x.key}>
-              <summary>编辑复习卡片</summary>
-              <input
-                aria-label="概念"
-                value={m.title ?? x.title}
-                onChange={(e) => a.mark(x.key, { title: e.target.value })}
-              />
-              <input
-                value={m.question ?? x.question}
-                onChange={(e) => a.mark(x.key, { question: e.target.value })}
-              />
-              <textarea
-                value={m.answer ?? x.answer}
-                onChange={(e) => a.mark(x.key, { answer: e.target.value })}
-              />
-              <textarea
-                aria-label="公式，每行一个"
-                className="formulaEditor"
-                placeholder={
-                  "公式，每行一个；支持 Unicode 或 LaTeX\n例如：\\frac{a}{b} = c"
-                }
-                value={(m.formula ?? x.formula).join("\n")}
-                onChange={(e) =>
-                  a.mark(x.key, {
-                    formula: e.target.value
-                      .split(/\r?\n/)
-                      .filter((v) => v.trim()),
-                  })
-                }
-              />
-            </details>
+            <p className="studyPanelSource">{x.title}</p>
+            <StudyCard key={x.key} x={x} />
             <h3>关联知识</h3>
             {linked(a.all, x, a.state.links)
               .slice(0, 8)

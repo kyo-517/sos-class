@@ -552,15 +552,22 @@ http
         return json({ id: hash(s.id + path.join(s.root, name)) });
       }
       if (route === "/api/ocr" && post) return json({ text: await ocr(bytes) });
-      if (route === "/api/ask" && post && assistant.name)
+      if (route === "/api/ask" && post && assistant.name) {
+        const requested = Number(body.maxTokens);
+        const limit = Number.isFinite(requested)
+          ? Math.min(8000, Math.max(256, Math.round(requested)))
+          : body.brief
+            ? 250
+            : 2400;
         return json({
           text: await tutor(
             body.prompt,
             body.history,
             assistant,
-            body.brief ? 250 : 2400,
+            limit,
           ),
         });
+      }
       if (route === "/api/inbox") return json(jobStatus(home, s.id));
       const { docs, errors, vectors } = await index(s);
       if (

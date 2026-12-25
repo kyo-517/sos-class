@@ -5,11 +5,13 @@ import { formulaToLatex } from "./formula";
 export function MathFormula({
   source,
   block = false,
+  delimited = false,
 }: {
   source: string;
   block?: boolean;
+  delimited?: boolean;
 }) {
-  const result = formulaToLatex(source);
+  const result = formulaToLatex(source, delimited);
   if (result.safe) {
     try {
       const html = katex.renderToString(result.tex, {
@@ -51,9 +53,38 @@ export function MathText({ text }: { text?: string }) {
         const display = part.startsWith("$$") || part.startsWith("\\[");
         const n = display || part.startsWith("\\") ? 2 : 1;
         return (
-          <MathFormula key={i} source={part.slice(n, -n)} block={display} />
+          <MathFormula
+            key={i}
+            source={part.slice(n, -n)}
+            block={display}
+            delimited
+          />
         );
       })}
     </>
+  );
+}
+
+export function MathParagraphs({
+  text,
+  className = "",
+}: {
+  text?: string;
+  className?: string;
+}) {
+  const blocks = String(text || "")
+    .trim()
+    .split(/\r?\n\s*\r?\n+/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  if (!blocks.length) return null;
+  return (
+    <div className={"mathParagraphs " + className}>
+      {blocks.map((block, index) => (
+        <p key={index + block.slice(0, 24)}>
+          <MathText text={block} />
+        </p>
+      ))}
+    </div>
   );
 }

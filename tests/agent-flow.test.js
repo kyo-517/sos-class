@@ -387,6 +387,9 @@ test("formula extraction keeps source text while conversion handles Unicode math
   assert.match(converted.tex, /\\sqrt\{x\}/);
   assert.match(converted.tex, /\\le/);
   assert.equal(formulaToLatex("\\href{https://example.com}{x}").safe, false);
+  assert.equal(formulaToLatex("N").safe, false);
+  assert.equal(formulaToLatex("N", true).safe, true);
+  assert.equal(formulaToLatex("0", true).tex, "0");
   assert.deepEqual(
     extractFormulaCandidates(
       "xES= XET\nZ=10,t1\nS=1xl\nB=1x1x=2)\nP(A|B) = P(A∩B) / P(B)\n",

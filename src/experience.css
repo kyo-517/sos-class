@@ -760,3 +760,86 @@ header {
 .localExplainBox b{font-size:12px;color:#25685d}
 .localExplainBox small{font-size:10px;line-height:1.6;color:#698078}
 .localExplainBox>p{margin:9px 0 0;color:#9a4b59;font-size:11px;line-height:1.6}
+
+/* Per-page study card: generated lesson, memory cues and an optional reveal. */
+.studyPanel{overflow:hidden;scroll-margin-top:138px}
+.reader.wide .studyPanel{max-width:940px;margin-left:auto;margin-right:auto}
+.readerToolbar{position:sticky;top:76px;z-index:3;background:#ffffffed;backdrop-filter:blur(12px);box-shadow:0 7px 20px #263d7912;transition:box-shadow .2s ease}
+.readerToolbar .readerCardJump{color:#425bc0;background:#eef1ff}
+.studyPanelHead{align-items:flex-start;gap:16px}
+.studyPanelHead h2{margin:3px 0 0;font-size:21px;color:#223354}
+.studyPanelKicker{display:block;color:#5870c7;font-size:11px;font-weight:750;letter-spacing:.08em}
+.studyPanelSource{margin:7px 0 18px!important;color:#4a5c7b!important;font-size:14px!important;font-weight:600;line-height:1.6!important;white-space:normal!important}
+.studyCard{padding:20px;border:1px solid #d9e2f3;border-radius:17px;background:linear-gradient(145deg,#f7f9ff 0,#fff 42%);box-shadow:0 10px 28px #2b47830a}
+.studyCard .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.studyCardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:22px}
+.studyCardIntro{min-width:0}
+.studyCardEyebrow{display:inline-flex;align-items:center;gap:5px;color:#4b62ba;font-size:11px;font-weight:750;letter-spacing:.04em}
+.studyCardIntro h3{margin:7px 0 5px;color:#243657;font-size:19px;line-height:1.4}
+.studyCardIntro p{margin:0;color:#687792;font-size:12px;line-height:1.7;white-space:normal}
+.studyCardMeta{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:8px;color:#7a879f;font-size:11px;line-height:1.5}
+.studyCardMeta span{display:inline-flex;align-items:center;gap:5px}
+.studyCardMeta span+span:before{content:"";width:3px;height:3px;border-radius:50%;background:#aab4c8}
+.studyCardGenerate{flex:none;min-height:42px;padding-inline:18px;border-radius:10px;box-shadow:0 7px 16px #4059c829}
+.studyCardGenerate:disabled{opacity:.68;cursor:wait;box-shadow:none}
+.studySpin{display:inline-block;animation:studySpin 1s linear infinite}
+@keyframes studySpin{to{transform:rotate(360deg)}}
+.studyCardError{display:flex;align-items:center;gap:11px;margin-top:16px;padding:12px 13px;border:1px solid #f0c9c2;border-radius:12px;background:#fff5f2;color:#9d4438}
+.studyCardError>svg{flex:none}
+.studyCardError>div{flex:1;min-width:0}
+.studyCardError b{font-size:13px}
+.studyCardError p{margin:2px 0 0;color:#895a54;font-size:12px;line-height:1.55;white-space:normal}
+.studyCardError .btn{flex:none;min-height:34px;padding-inline:12px}
+.studyCardProgress{display:flex;align-items:center;gap:12px;margin-top:16px;padding:14px;border:1px solid #d5e0f8;border-radius:12px;background:#f3f6ff;color:#425bb0}
+.studyCardProgress>svg{flex:none}
+.studyCardProgress b{display:block;color:#334b98;font-size:13px}
+.studyCardProgress p{margin:3px 0 0;color:#68799f;font-size:11px;line-height:1.55;white-space:normal}
+.studyCardBody{margin-top:17px;transition:opacity .2s ease}
+.studyCardBody.regenerating{opacity:.42}
+.studyCardSection{padding:18px 0 2px;border-top:1px solid #e5eaf4}
+.studyCardSection+.studyCardSection{margin-top:15px}
+.studyCardSectionHead{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+.studyCardSectionHead h4{margin:0;color:#293b5c;font-size:15px}
+.studyCardMark{display:inline-grid;place-items:center;flex:none;padding:4px 8px;border-radius:7px;background:#e8edff;color:#425cc0;font-size:10px;font-weight:750}
+.studyCardCopy{color:#34465f;font-size:16px;line-height:1.95;letter-spacing:.006em;white-space:normal;overflow-wrap:anywhere}
+.studyCardCopy p{margin:0 0 1.05em;white-space:pre-line}
+.studyCardCopy p:last-child{margin-bottom:0}
+.studyCardCopy p:first-child{color:#2d415e}
+.studyCardCopy .mathFormula.block{max-width:100%;overflow-x:auto}
+.studyCardCopy .katex-display{overflow-x:auto;overflow-y:hidden}
+.studyCardPoints{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.studyCardPoints li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:10px;padding:11px 12px;border:1px solid #e3e9f4;border-radius:10px;background:#fff;color:#3e506e;font-size:14.5px;line-height:1.78}
+.studyCardPoints li>span{display:grid;place-items:center;width:22px;height:22px;margin-top:1px;border-radius:7px;background:#edf1ff;color:#4861bd;font-size:11px;font-weight:750}
+.studyCardPoints li>div{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.studyCardPoints .katex-display{overflow-x:auto;overflow-y:hidden}
+.studyCardQuiz{padding:17px 16px 15px;border:1px solid #d4def4;border-radius:13px;background:#fff}
+.studyCardQuiz .studyCardSectionHead{margin-bottom:8px}
+.studyCardQuestion{color:#2b3b5c;font-size:16px;font-weight:600;line-height:1.86;white-space:pre-wrap;overflow-wrap:anywhere}
+.studyCardQuizActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.studyCardQuizActions .btn{min-height:37px;padding-inline:13px;font-size:12px}
+.studyCardAnswer{margin-top:14px;padding:14px 16px;border-left:3px solid #6d83d8;border-radius:0 11px 11px 0;background:#f4f7ff;color:#3d4f6b;font-size:15px;line-height:1.9;white-space:normal;overflow-wrap:anywhere}
+.studyCardAnswer small{display:block;margin-bottom:4px;color:#4e65b6;font-size:10px;font-weight:750;letter-spacing:.04em}
+.studyCardAnswerText p{margin:0 0 .85em;white-space:pre-line}
+.studyCardAnswerText p:last-child{margin-bottom:0}
+.studyCardAnswer .katex-display{overflow-x:auto;overflow-y:hidden}
+.studyCardSaved{display:flex;align-items:center;gap:6px;margin-top:15px;color:#6f8099;font-size:11px}
+.studyCardSaved svg{color:#3d9a7b}
+.studyCardPreview{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:17px}
+.studyCardPreview span{display:grid;gap:2px;padding:10px 11px;border:1px solid #e1e7f4;border-radius:10px;background:#ffffffb8;color:#7a879d;font-size:11px;line-height:1.5}
+.studyCardPreview b{color:#3e5386;font-size:12px}
+.studyCardEditor,.studyCardSource{margin-top:15px;border-top:1px solid #e5eaf4;padding-top:13px}
+.studyCardEditor>summary,.studyCardSource>summary{display:flex;align-items:center;gap:6px;margin:0;color:#4860af;font-size:12px;font-weight:650;line-height:1.5;cursor:pointer}
+.studyCardEditor[open]>summary,.studyCardSource[open]>summary{margin-bottom:10px}
+.studyCardSource>summary small{margin-left:auto;color:#8a96a9;font-size:10px;font-weight:400}
+.studyCardEditorGrid{display:grid;gap:10px}
+.studyCardEditorGrid label{display:grid;gap:5px;color:#52627e;font-size:11px;font-weight:650}
+.studyCardEditorGrid input,.studyCardEditorGrid textarea{margin:0;background:#fff;color:#334462;font-size:13px;font-weight:400;line-height:1.65}
+.studyCardEditorGrid textarea{resize:vertical}
+.studyCardEditorGrid .formulaEditor{min-height:76px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.studyCardSource .formulaStack{margin:0 0 10px;background:#f8faff}
+.studyCardRaw{padding:11px 12px;border:1px solid #e3e9f2;border-radius:10px;background:#fbfcfe}
+.studyCardRaw small{display:block;margin-bottom:5px;color:#6f7e96;font-size:10px;font-weight:700}
+.studyCardRaw p{margin:0;color:#5b6980;font-size:12px;line-height:1.78;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(min-width:1121px){.workspace:not(.withAssistant) .reader:not(.wide) .notes{position:sticky;top:82px;max-height:calc(100vh - 102px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
+@media(max-width:930px){.readerToolbar{top:64px}.studyPanel{scroll-margin-top:136px}}
+@media(max-width:720px){.studyPanel{scroll-margin-top:168px}.studyCard{padding:16px}.studyCardCopy{font-size:15.5px;line-height:1.9}.studyCardAnswer{font-size:14.5px;line-height:1.86}.studyCardHead{align-items:stretch;flex-direction:column;gap:13px}.studyCardGenerate{align-self:flex-start}.studyCardPreview{grid-template-columns:1fr}.studyCardError{align-items:flex-start;flex-wrap:wrap}.studyCardError .btn{margin-left:29px}.studyCardSource>summary small{display:none}.studyPanelHead{flex-wrap:wrap}}
