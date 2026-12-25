@@ -178,11 +178,77 @@ export function linked(all: Item[], x: Item, links: string[][]) {
       return priority(a) - priority(b);
     });
 }
-export const percent = (s: State, d: Doc) =>
-  Math.min(
-    100,
-    Math.round((100 * (s.progress[d.id]?.seen.length || 0)) / d.pages.length),
-  );
+export type ReadingState = "unread" | "reading" | "done";
+export type ReadingProgress = {
+  read: number;
+  total: number;
+  percent: number;
+  state: ReadingState;
+  lastPage?: number;
+};
+
+// Progress is stored as the pages a learner has actually opened. Count each
+// valid page once so older or partially migrated workspaces cannot report over
+// 100% or mark a document complete from stale page numbers.
+export function readingProgress(s: State, d: Doc): ReadingProgress {
+  const saved = s.progress[d.id];
+  const read = new Set(
+    (saved?.seen || []).filter(
+      (i) => Number.isInteger(i) && i >= 0 && i < d.pages.length,
+    ),
+  ).size;
+  const total = d.pages.length;
+  return {
+    read,
+    total,
+    percent: total ? Math.min(100, Math.round((100 * read) / total)) : 0,
+    state: read === 0 ? "unread" : read >= total ? "done" : "reading",
+    lastPage:
+      saved?.p != null && saved.p >= 0 && saved.p < total ? saved.p : undefined,
+  };
+}
+
+export type CollectionProgress = {
+  materials: number;
+  done: number;
+  reading: number;
+  unread: number;
+  read: number;
+  total: number;
+  percent: number;
+  state: ReadingState;
+};
+
+export function collectionProgress(s: State, docs: Doc[]): CollectionProgress {
+  const result: CollectionProgress = {
+    materials: docs.length,
+    done: 0,
+    reading: 0,
+    unread: 0,
+    read: 0,
+    total: 0,
+    percent: 0,
+    state: "unread",
+  };
+  for (const d of docs) {
+    const p = readingProgress(s, d);
+    result[p.state]++;
+    result.read += p.read;
+    result.total += p.total;
+  }
+  result.percent = result.total
+    ? Math.min(100, Math.round((100 * result.read) / result.total))
+    : 0;
+  result.state =
+    result.read === 0
+      ? "unread"
+      : result.materials > 0 && result.done === result.materials
+        ? "done"
+        : "reading";
+  return result;
+}
+
+export const percent = (s: State, d: Doc) => readingProgress(s, d).percent;
 export const due = (x: Item) => (x.m.due || 0) <= Date.now() && !!x.answer;
 export const wrong = (x: Item) => !!x.m.wrong && !x.m.level;
 // Transcript pages remain searchable and readable evidence, but do not become

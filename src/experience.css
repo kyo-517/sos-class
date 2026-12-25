@@ -843,3 +843,103 @@ header {
 @media(min-width:1121px){.workspace:not(.withAssistant) .reader:not(.wide) .notes{position:sticky;top:82px;max-height:calc(100vh - 102px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
 @media(max-width:930px){.readerToolbar{top:64px}.studyPanel{scroll-margin-top:136px}}
 @media(max-width:720px){.studyPanel{scroll-margin-top:168px}.studyCard{padding:16px}.studyCardCopy{font-size:15.5px;line-height:1.9}.studyCardAnswer{font-size:14.5px;line-height:1.86}.studyCardHead{align-items:stretch;flex-direction:column;gap:13px}.studyCardGenerate{align-self:flex-start}.studyCardPreview{grid-template-columns:1fr}.studyCardError{align-items:flex-start;flex-wrap:wrap}.studyCardError .btn{margin-left:29px}.studyCardSource>summary small{display:none}.studyPanelHead{flex-wrap:wrap}}
+
+/* Keep the page, its controls and the card below in one focused column. Long
+   pages scroll inside the page viewport so the toolbar never leaves the screen. */
+body main:has(.reader){max-width:1320px;width:94%}
+.reader{display:block}
+.readerToolbar{justify-content:flex-start;gap:4px;padding:8px 10px;border-radius:14px}
+.readerPagePicker{width:clamp(170px,25vw,290px);min-width:0;margin:0!important;padding:8px 28px 8px 10px!important;overflow:hidden;border:1px solid #e3e8f2!important;border-radius:9px!important;background:#f9faff!important;color:#33415e!important;font-size:12px!important;text-overflow:ellipsis;white-space:nowrap}
+.readerZoom{display:flex;align-items:center;gap:3px;margin-left:3px;padding:2px 4px;border:1px solid #e3e8f2;border-radius:10px;background:#f9faff}
+.readerToolbar .readerZoom button{width:30px;min-height:30px;padding:6px}
+.readerZoom input[type="range"]{width:72px;height:4px;margin:0 3px;padding:0;accent-color:#5365d9;cursor:pointer}
+.readerToolbar .readerZoom .readerZoomReset{width:auto;min-width:49px;padding:5px 4px;color:#4055ae;font-size:11px;font-variant-numeric:tabular-nums;font-weight:700}
+.readerToolbar .readerCardJump{margin-left:auto}
+.sheetViewport{position:relative;max-height:clamp(320px,72dvh,820px);margin:16px 0 0;overflow:auto;overscroll-behavior:contain;border-radius:14px;background:#edf0f6;box-shadow:inset 0 0 0 1px #e0e6f0;scrollbar-color:#9aa8c1 #eef1f6;scrollbar-gutter:stable;scrollbar-width:thin}
+.sheetViewport:focus-visible{outline:3px solid #799cf6;outline-offset:2px}
+.sheetViewport>.sheet{width:100%;min-height:100%;margin:0 auto;border:0;border-radius:0;box-shadow:0 3px 16px #263d7914}
+.sheet{--page-scale:1}
+.sheet article{font-size:calc(17px * var(--page-scale))}
+.sheet article>small{font-size:calc(13px * var(--page-scale))}
+.sheet h1{font-size:calc(27px * var(--page-scale))}
+.reader .studyPanel{max-width:960px;margin:22px auto 0}
+.studyContext.embedded{margin:18px 0 0;padding:14px 16px;border:1px solid #dce4f5;border-radius:12px;background:#f7f9ff}
+.studyContext.embedded b{color:#344a7d;font-size:13px}
+.studyContext.embedded p{color:#66758e;font-size:12px;line-height:1.7}
+.pageNotes{max-width:960px;margin:14px auto 0;padding:0;overflow:hidden;border-radius:16px;scroll-margin-top:150px}
+.pageNotes>summary{display:flex;align-items:center;gap:9px;min-height:56px;padding:0 20px;color:#34435f;cursor:pointer;list-style:none}
+.pageNotes>summary::-webkit-details-marker{display:none}
+.pageNotes>summary:hover{background:#fafbff}
+.pageNotesTitle{display:flex;align-items:center;gap:8px;flex:none}
+.pageNotesTitle svg{color:#5367c7}
+.pageNotesTitle b{font-size:14px}
+.pageNotes>summary small{margin-left:auto;color:#7d899f;font-size:11px}
+.pageNotesChevron{flex:none;color:#8b97ad;transition:transform .18s ease}
+.pageNotes[open] .pageNotesChevron{transform:rotate(180deg)}
+.pageNotesBody{padding:16px 20px 18px;border-top:1px solid #edf0f6;background:#fcfdff}
+.pageNotesBody textarea{height:112px;margin:0 0 12px;padding:12px 13px;border:1px solid #dfe6f1;border-radius:11px;background:#fff;font-size:14px;line-height:1.75;resize:vertical}
+.pageNotesFooter small{font-size:11px}
+.pageNotesFooter .btn{min-height:36px;padding-inline:13px;font-size:12px}
+@media(max-width:930px){.reader .studyPanel,.pageNotes{max-width:100%}.sheetViewport{max-height:clamp(300px,68dvh,680px)}}
+@media(max-width:720px){.readerToolbar{gap:3px;padding:6px}.readerPagePicker{flex:1;width:145px}.readerZoom{margin-left:0}.readerZoom input[type="range"]{width:58px}.readerToolbar .readerCardJump{margin-left:0;padding-inline:9px}.pageNotes>summary{padding:0 16px}.pageNotesBody{padding:14px 16px 16px}.pageNotesFooter{align-items:flex-start;flex-wrap:wrap;gap:8px}}
+@media(prefers-reduced-motion:reduce){.pageNotesChevron{transition:none}}
+
+/* Adaptive material overview: course cards lead to automatically maintained
+   shelves, while one-book and small collections stay as a simple file list. */
+.courseOverview{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px;margin-top:20px}
+.courseCard{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;padding:17px;border:1px solid #dfe6f5;border-radius:16px;background:linear-gradient(145deg,#f3f6ff 0,#fff 58%);color:#263657;text-align:left;box-shadow:0 6px 18px #2d46800a;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.courseCard:hover{color:#263657;border-color:#bfcdf5;box-shadow:0 10px 24px #304b8c16;transform:translateY(-1px)}
+.courseCardHead{display:flex;align-items:center;gap:10px;width:100%;min-width:0}
+.courseCardIcon{display:grid;place-items:center;flex:none;width:43px;height:43px;border-radius:12px;background:#e5ecff;color:#4863ca}
+.courseCardTitle{display:grid;gap:2px;flex:1;min-width:0}
+.courseCardTitle b,.courseCardTitle small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.courseCardTitle b{color:#243657;font-size:15px}
+.courseCardTitle small{color:#77849b;font-size:11px}
+.courseCardHead>svg{flex:none;color:#9ba7bc}
+.courseCardState{display:inline-flex;align-self:flex-start;align-items:center;width:auto;min-height:22px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.02em}
+.courseCardState.is-unread{background:#eef1f6;color:#68758d}
+.courseCardState.is-reading{background:#e8edff;color:#3c55b5}
+.courseCardState.is-done{background:#e3f5ee;color:#217961}
+.courseCardProgress{display:flex;align-items:center;gap:9px;width:100%}
+.courseCardPercent{flex:none;color:#324867;font-size:12px;font-variant-numeric:tabular-nums;font-weight:750}
+.courseCardProgress .track{display:block;height:6px;flex:1}
+.courseCardProgress .track>span,.folderProgress .track>span{display:block;height:100%;border-radius:inherit;background:#5d6df1}
+.courseCard.is-done .courseCardProgress .track>span,.libraryFolder.is-done .folderProgress .track>span{background:#32a98a}
+.courseCardNote{display:block;min-height:17px;color:#7a879e;font-size:10.5px;line-height:1.55}
+.courseProgressSummary{margin-top:17px;padding:14px 17px;border:1px solid #dce4f5;border-radius:14px;background:#f7f9ff}
+.courseProgressTitle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;color:#34466c;font-size:12px;font-weight:650}
+.courseProgressTitle b{color:#304bb0;font-size:15px;font-variant-numeric:tabular-nums}
+.courseProgressSummary>.track{display:block;height:6px}
+.courseProgressSummary>small{display:block;margin-top:7px;color:#73819a;font-size:11px}
+.libraryFolders{display:grid;gap:10px;margin-top:16px}
+.libraryFolder{overflow:hidden;border:1px solid #dfe6f1;border-radius:16px;background:#fbfcff}
+.libraryFolder.open{border-color:#d7e0f2;background:#fff;box-shadow:0 5px 18px #2b43780a}
+.folderHead{display:flex;align-items:center;gap:11px;width:100%;padding:13px 15px;color:#33415d;text-align:left}
+.folderHead:hover,.libraryFolder.open .folderHead{color:#33415d;background:#f7f9ff}
+.folderIcon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;background:#e9eeff;color:#5065c5}
+.folderName{display:grid;gap:2px;flex:1;min-width:0}
+.folderName b,.folderName small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folderName b{color:#2c3c5d;font-size:14px}
+.folderName small{color:#8390a5;font-size:10.5px}
+.folderProgress{display:grid;gap:5px;flex:none;width:min(31%,230px)}
+.folderProgressTop{display:flex;align-items:center;gap:8px;min-width:0}
+.folderProgressTop b{flex:none;color:#4055ac;font-size:11px;font-variant-numeric:tabular-nums}
+.folderProgressTop small{min-width:0;overflow:hidden;color:#8490a4;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.folderProgress .track{display:block;width:100%;height:5px;flex:none}
+.folderChevron{flex:none;color:#8d99ae;transition:transform .18s ease}
+.libraryFolder.open .folderChevron{transform:rotate(180deg)}
+.folderBody{padding:0 15px 5px;border-top:1px solid #e9edf5;background:#fff}
+.folderBody .files{margin-top:0}
+.progress.fileProgress{display:grid;gap:5px;width:min(31%,214px);max-width:214px;color:#738098}
+.fileProgressTop{display:flex;align-items:center;gap:6px;min-width:0}
+.readState{display:inline-flex;align-items:center;flex:none;min-height:20px;padding:1px 7px;border-radius:999px;background:#eef1f6;color:#68758d;font-size:10px;font-weight:700}
+.fileProgressTop .readPages{min-width:0;overflow:hidden;color:#7c889e;font-size:10.5px;text-overflow:ellipsis;white-space:nowrap}
+.fileProgressTop b{flex:none;margin-left:auto;color:#4055ac;font-size:11px;font-variant-numeric:tabular-nums}
+.fileProgress.is-reading .readState{background:#e8edff;color:#3d56b5}
+.fileProgress.is-done .readState{background:#e3f5ee;color:#217961}
+.fileProgress.is-done .fileProgressTop b{color:#278069}
+.fileProgress .track{width:100%;height:5px;flex:none}
+.fileProgress.is-done .track>div{background:#32a98a}
+.fileProgress>small{display:block;min-width:0;margin:0;overflow:hidden;color:#8a95a8;font-size:10px;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:720px){.courseOverview{grid-template-columns:1fr}.progress.fileProgress{width:126px;max-width:126px}.fileProgressTop .readPages{display:none}.fileProgress>small{display:none}.folderProgress{width:92px}.folderProgressTop small,.folderName small{display:none}.folderHead{gap:9px;padding:11px 12px}.folderBody{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){.courseCard,.folderChevron{transition:none}}

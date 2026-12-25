@@ -7,10 +7,12 @@ import http from "node:http";
 import { once } from "node:events";
 import { addStudyData, studioAsset, studioDir } from "../server/studio.js";
 import {
+  collectionProgress,
   empty,
   items,
   plan,
   rank,
+  readingProgress,
   linked,
   review,
   reviewCard,
@@ -244,4 +246,58 @@ test("material faces distinguish subtitle-only files from recordings", () => {
     detail: "含课堂画面",
   });
   assert.equal(docFace(doc("p", "课件", "pptx", ["页"])).label, "PPT 课件");
+});
+test("reading overview counts unique valid pages and aggregates material states", () => {
+  const first = doc("a", "课件甲", "pdf", ["一", "二", "三"]);
+  const second = doc("b", "课件乙", "md", ["一", "二"]);
+  const third = doc("c", "课件丙", "md", ["一"]);
+  const state = {
+    ...empty,
+    progress: {
+      a: { p: 2, at: 2, seen: [0, 0, 1, -1, 99] },
+      b: { p: 1, at: 1, seen: [0, 1, 1] },
+    },
+  };
+
+  assert.deepEqual(readingProgress(state, first), {
+    read: 2,
+    total: 3,
+    percent: 67,
+    state: "reading",
+    lastPage: 2,
+  });
+  assert.equal(readingProgress(state, second).state, "done");
+  assert.deepEqual(readingProgress(state, third), {
+    read: 0,
+    total: 1,
+    percent: 0,
+    state: "unread",
+    lastPage: undefined,
+  });
+
+  assert.deepEqual(collectionProgress(state, [first, second, third]), {
+    materials: 3,
+    done: 1,
+    reading: 1,
+    unread: 1,
+    read: 4,
+    total: 6,
+    percent: 67,
+    state: "reading",
+  });
+  assert.equal(collectionProgress(state, []).state, "unread");
+  assert.equal(
+    collectionProgress(
+      {
+        ...state,
+        progress: {
+          a: { p: 2, at: 2, seen: [0, 1, 2] },
+          b: { p: 1, at: 1, seen: [0, 1] },
+          c: { p: 0, at: 1, seen: [0] },
+        },
+      },
+      [first, second, third],
+    ).state,
+    "done",
+  );
 });

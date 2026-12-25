@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import {
   Share2,
   LayoutDashboard,
+  Folder,
   FolderOpen,
   Layers,
   Network,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   X,
   ChevronRight,
+  ChevronDown,
   BookOpen,
   BrainCircuit,
   Boxes,
@@ -37,10 +39,11 @@ import {
 } from "lucide-react";
 import {
   api,
+  collectionProgress,
   empty,
   items,
-  percent,
   plan,
+  readingProgress,
   type Doc,
   type State,
   type Item,
@@ -697,71 +700,167 @@ function App() {
     </Context.Provider>
   );
 }
-function FileList({ docs }: { docs: Doc[] }) {
+const shelves = [
+  { key: "core", title: "教材与课件", hint: "系统学习的主线资料" },
+  { key: "class", title: "课堂与回放", hint: "课堂讲解、回放与字幕" },
+  { key: "practice", title: "练习与考试", hint: "往年题与自测" },
+  { key: "guide", title: "要求与补充", hint: "考纲、复习要求与补充阅读" },
+] as const;
+type ShelfKey = (typeof shelves)[number]["key"];
+
+function shelfOf(d: Doc, state: State): ShelfKey {
+  const r = role(d, state),
+    kind = docFace(d).key,
+    ext = d.ext.toLowerCase();
+  if (["考纲", "复习要求", "补充资料", "仅阅读"].includes(r)) return "guide";
+  if (r === "往年题" || ext === "quiz") return "practice";
+  if (r === "课堂回放" || kind === "replay" || kind === "captions")
+    return "class";
+  return "core";
+}
+
+const readingLabels = {
+  unread: "未开始",
+  reading: "学习中",
+  done: "已读完",
+} as const;
+
+function collectionNote(p: ReturnType<typeof collectionProgress>) {
+  const parts = [];
+  if (p.done) parts.push(`${p.done} 份读完`);
+  if (p.reading) parts.push(`${p.reading} 份学习中`);
+  if (p.unread) parts.push(`${p.unread} 份未开始`);
+  return parts.join(" · ");
+}
+
+function readingUnit(d: Doc) {
+  if (d.ext === "lesson") return "个片段";
+  if (d.ext === "quiz") return "道题";
+  if (d.ext === "vtt" || d.ext === "srt") return "条";
+  return "页";
+}
+
+function FileList({
+  docs,
+  showCourse = true,
+}: {
+  docs: Doc[];
+  showCourse?: boolean;
+}) {
   const a = useStudy();
   return (
     <div className="files">
-      {docs.map((d) => (
-        <div className="libraryItem" data-kind={docFace(d).key} key={d.id}>
-          <button
-            className="file"
-            onClick={() =>
-              d.ext === "quiz" ? a.studio({ tab: "自测" }) : a.open(d)
-            }
-          >
-            <Cover n={a.courses.indexOf(d.course)} />
-            <div className="info">
-              <b>{d.name}</b>
-              <span className="fileMeta">
-                <span className="typeBadge" data-kind={docFace(d).key}>
-                  {docFace(d).label}
+      {docs.map((d) => {
+        const info = docFace(d),
+          p = readingProgress(a.state, d);
+        return (
+          <div className="libraryItem" data-kind={info.key} key={d.id}>
+            <button
+              className="file"
+              onClick={() =>
+                d.ext === "quiz" ? a.studio({ tab: "自测" }) : a.open(d)
+              }
+            >
+              <Cover n={a.courses.indexOf(d.course)} />
+              <div className="info">
+                <b>{d.name}</b>
+                <span className="fileMeta">
+                  <span className="typeBadge" data-kind={info.key}>
+                    {info.label}
+                  </span>
+                  <span>{countLabel(d)}</span>
+                  {info.detail && <span>{info.detail}</span>}
+                  {showCourse && d.course !== "课堂回放" && (
+                    <span>{d.course}</span>
+                  )}
                 </span>
-                <span>{countLabel(d)}</span>
-                {docFace(d).detail && <span>{docFace(d).detail}</span>}
-                {d.course !== "课堂回放" && <span>{d.course}</span>}
-              </span>
-            </div>
-            <div className="progress row">
-              <div className="track">
-                <div style={{ width: percent(a.state, d) + "%" }} />
               </div>
-              {percent(a.state, d)}%
-            </div>
-            <ChevronRight size={16} />
-          </button>
-          <Purpose d={d} />
-        </div>
-      ))}
+              <div className={"progress fileProgress is-" + p.state}>
+                <div className="fileProgressTop">
+                  <span className="readState">{readingLabels[p.state]}</span>
+                  <span className="readPages">
+                    已读 {p.read} / {p.total} {readingUnit(d)}
+                  </span>
+                  <b>{p.percent}%</b>
+                </div>
+                <div className="track">
+                  <div style={{ width: p.percent + "%" }} />
+                </div>
+                <small>
+                  {p.state === "reading" && p.lastPage !== undefined
+                    ? `上次读到第 ${p.lastPage + 1} ${readingUnit(d)}`
+                    : p.state === "done"
+                      ? "全部内容已读"
+                      : "打开后会自动记录进度"}
+                </small>
+              </div>
+              <ChevronRight size={16} />
+            </button>
+            <Purpose d={d} />
+          </div>
+        );
+      })}
     </div>
   );
 }
+
 function Library() {
   const a = useStudy();
   const [query, setQuery] = useState("");
   const [face, setFace] = useState("all");
-  const scoped = a.recent.filter((d) => !a.course || a.course === d.course);
-  const faces = [
-    ...new Map(scoped.map((d) => [docFace(d).key, docFace(d).label])),
-  ];
-  const needle = query.trim().toLowerCase();
-  const visible = scoped.filter((d) => {
-    const info = docFace(d);
-    return (
-      (face === "all" || info.key === face) &&
-      (!needle ||
-        (d.name + " " + info.label + " " + d.course)
-          .toLowerCase()
-          .includes(needle))
-    );
-  });
+  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
+  const needle = query.trim().toLowerCase(),
+    filtering = !!needle || face !== "all",
+    base = a.course ? a.recent.filter((d) => d.course === a.course) : a.recent,
+    browseCourse = a.course || (a.courses.length === 1 ? a.courses[0] : ""),
+    overview = !a.course && a.courses.length > 1 && !filtering,
+    visible = base.filter((d) => {
+      const info = docFace(d);
+      return (
+        (face === "all" || info.key === face) &&
+        (!needle ||
+          (d.name + " " + info.label + " " + d.course)
+            .toLowerCase()
+            .includes(needle))
+      );
+    }),
+    courseDocs = browseCourse
+      ? a.recent.filter((d) => d.course === browseCourse)
+      : [],
+    courseStats = collectionProgress(a.state, courseDocs),
+    grouped = !overview && !!browseCourse && !filtering && visible.length > 3,
+    folders = shelves
+      .map((shelf) => ({
+        ...shelf,
+        docs: visible.filter((d) => shelfOf(d, a.state) === shelf.key),
+      }))
+      .filter((shelf) => shelf.docs.length),
+    faces = [...new Map(base.map((d) => [docFace(d).key, docFace(d).label]))];
+
+  useEffect(() => {
+    setOpenOverrides({});
+  }, [a.course, query, face]);
+
+  const heading = overview
+    ? `${a.courses.length} 门课程 · ${a.recent.length} 份资料`
+    : browseCourse
+      ? courseName(browseCourse)
+      : filtering
+        ? `找到 ${visible.length} 份资料`
+        : `${a.recent.length} 份资料已就绪`;
+
   return (
     <section className="panel libraryPanel">
       <div className="libraryTop">
         <div>
           <span className="eyebrow">资料总览</span>
-          <h2>{scoped.length} 份资料已就绪</h2>
+          <h2>{heading}</h2>
           <p>
-            标签说明资料的形态；右侧「用途」决定助手如何参考它。两者可以分别调整。
+            {overview
+              ? "先看每门课程的整体进度，进入后再按学习用途归类。搜索时仍会直接查找全部资料。"
+              : "进度按实际打开的页面记录；标签说明资料形态，右侧「用途」决定助手如何参考它。"}
           </p>
         </div>
         <div className="libraryActions">
@@ -788,20 +887,22 @@ function Library() {
           生成复习清单
         </button>
       )}
-      <div className="commands">
-        <button className={!a.course ? "active" : ""} onClick={() => a.go(1)}>
-          全部
-        </button>
-        {a.courses.map((c) => (
-          <button
-            key={c}
-            className={a.course === c ? "active" : ""}
-            onClick={() => a.go(1, c)}
-          >
-            {c}
+      {a.courses.length > 1 && (
+        <div className="commands">
+          <button className={!a.course ? "active" : ""} onClick={() => a.go(1)}>
+            全部
           </button>
-        ))}
-      </div>
+          {a.courses.map((c) => (
+            <button
+              key={c}
+              className={a.course === c ? "active" : ""}
+              onClick={() => a.go(1, c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="libraryTools">
         <label className="librarySearch">
           <Search size={17} />
@@ -818,7 +919,7 @@ function Library() {
             aria-pressed={face === "all"}
             onClick={() => setFace("all")}
           >
-            全部 <em>{scoped.length}</em>
+            全部 <em>{base.length}</em>
           </button>
           {faces.map(([key, label]) => (
             <button
@@ -828,13 +929,119 @@ function Library() {
               onClick={() => setFace(key)}
             >
               {label}{" "}
-              <em>{scoped.filter((d) => docFace(d).key === key).length}</em>
+              <em>{base.filter((d) => docFace(d).key === key).length}</em>
             </button>
           ))}
         </div>
       </div>
-      <FileList docs={visible} />
-      {!scoped.length && (
+
+      {overview && (
+        <div className="courseOverview" aria-label="课程进度总览">
+          {a.courses.map((c, index) => {
+            const docs = a.recent.filter((d) => d.course === c),
+              p = collectionProgress(a.state, docs),
+              label =
+                p.state === "done" ? "已完成" : p.read ? "学习中" : "未开始";
+            return (
+              <button
+                className={"courseCard is-" + p.state}
+                key={c}
+                onClick={() => a.go(1, c)}
+              >
+                <span className="courseCardHead">
+                  <span className="courseCardIcon">
+                    <Folder size={22} />
+                  </span>
+                  <span className="courseCardTitle">
+                    <b>{courseName(c)}</b>
+                    <small>{docs.length} 份资料</small>
+                  </span>
+                  <ChevronRight size={18} />
+                </span>
+                <span className={"courseCardState is-" + p.state}>{label}</span>
+                <span className="courseCardProgress">
+                  <span className="courseCardPercent">{p.percent}%</span>
+                  <span className="track">
+                    <span style={{ width: p.percent + "%" }} />
+                  </span>
+                </span>
+                <small className="courseCardNote">{collectionNote(p)}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {browseCourse && courseDocs.length > 1 && (
+        <div className="courseProgressSummary">
+          <div className="courseProgressTitle">
+            <span>本组学习进度</span>
+            <b>{courseStats.percent}%</b>
+          </div>
+          <div className="track">
+            <div style={{ width: courseStats.percent + "%" }} />
+          </div>
+          <small>{collectionNote(courseStats)}</small>
+        </div>
+      )}
+
+      {!overview && grouped && (
+        <div className="libraryFolders" aria-label="按用途分组的资料">
+          {folders.map((folder) => {
+            const p = collectionProgress(a.state, folder.docs),
+              autoOpen = visible.length <= 8,
+              open = openOverrides[folder.key] ?? autoOpen;
+            return (
+              <section
+                className={
+                  "libraryFolder is-" + p.state + (open ? " open" : "")
+                }
+                key={folder.key}
+              >
+                <button
+                  className="folderHead"
+                  aria-expanded={open}
+                  onClick={() =>
+                    setOpenOverrides((current) => ({
+                      ...current,
+                      [folder.key]: !open,
+                    }))
+                  }
+                >
+                  <span className="folderIcon">
+                    {open ? <FolderOpen size={21} /> : <Folder size={21} />}
+                  </span>
+                  <span className="folderName">
+                    <b>{folder.title}</b>
+                    <small>{folder.hint}</small>
+                  </span>
+                  <span className="folderProgress">
+                    <span className="folderProgressTop">
+                      <b>{p.percent}%</b>
+                      <small>{collectionNote(p)}</small>
+                    </span>
+                    <span className="track">
+                      <span style={{ width: p.percent + "%" }} />
+                    </span>
+                  </span>
+                  <ChevronDown className="folderChevron" size={18} />
+                </button>
+                {open && (
+                  <div className="folderBody">
+                    <FileList docs={folder.docs} showCourse={false} />
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {!overview && !grouped && (
+        <FileList docs={visible} showCourse={!browseCourse} />
+      )}
+
+      {!a.recent.length && (
         <div className="libraryEmpty">
           <FolderOpen size={28} />
           <b>还没有课程资料</b>
@@ -847,7 +1054,7 @@ function Library() {
           </button>
         </div>
       )}
-      {!!scoped.length && !visible.length && (
+      {!!a.recent.length && !overview && !visible.length && (
         <div className="libraryEmpty compact">
           <b>没有符合当前条件的资料</b>
           <button

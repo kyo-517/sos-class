@@ -4,17 +4,21 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
   Highlighter,
   Network,
+  NotebookPen,
   Pencil,
   ScanText,
   Sparkles,
   Undo2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { Title } from "./ExamViews";
 import { MathFormula, MathText } from "./MathFormula";
@@ -117,21 +121,59 @@ function Pdf({ x }: { x: Item }) {
     />
   );
 }
+function PageNotes({ x }: { x: Item }) {
+  const a = useStudy(),
+    [open, setOpen] = useState(!!x.m.note?.trim());
+  return (
+    <details
+      className="panel pageNotes"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        <span className="pageNotesTitle">
+          <NotebookPen size={18} />
+          <b>本页笔记</b>
+        </span>
+        <small>
+          {x.m.note?.trim()
+            ? `已自动保存 · ${x.m.note.trim().length} 字`
+            : `第 ${x.i + 1} 页 · 需要时展开`}
+        </small>
+        <ChevronDown className="pageNotesChevron" size={18} />
+      </summary>
+      <div className="pageNotesBody">
+        <textarea
+          placeholder="记下思路、疑问或老师强调的重点…"
+          aria-label={`第 ${x.i + 1} 页笔记`}
+          value={x.m.note || ""}
+          onChange={(e) => a.mark(x.key, { note: e.target.value })}
+        />
+        <div className="row between pageNotesFooter">
+          <small>输入后自动保存到这一页</small>
+          <button className="btn soft" onClick={() => a.ask()}>
+            <Sparkles size={16} />
+            询问本页
+          </button>
+        </div>
+      </div>
+    </details>
+  );
+}
 export function Reader() {
   const a = useStudy(),
     x = a.active;
   const [tool, choose] = useState(""),
     [visible, toggle] = useState(true),
-    [notes, show] = useState(true),
+    [zoom, setZoom] = useState(100),
     [stroke, set] = useState<Stroke>();
-  const page = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null),
+    viewport = useRef<HTMLDivElement>(null),
+    toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     set(undefined);
-    const el = document.querySelector<HTMLElement>(".outline .active");
-    if (el?.parentElement)
-      el.parentElement.scrollTop =
-        el.offsetTop - el.parentElement.offsetTop - 55;
-  }, [x?.key, notes]);
+    viewport.current?.scrollTo({ top: 0, left: 0 });
+  }, [x?.key]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -269,88 +311,150 @@ export function Reader() {
           }
         />
       )}
-      <div className={"reader " + (!notes ? "wide" : "")}>
-        <div>
-          <div className="panel toolbar readerToolbar row" aria-label="阅读工具">
-            <button disabled={!i} onClick={() => a.open(d, i - 1)}>
-              <ChevronLeft />
-            </button>
-            <select
-              aria-label="页码"
-              value={i}
-              onChange={(e) => a.open(d, +e.target.value)}
-            >
-              {d.pages.map((_, n) => (
-                <option value={n} key={n}>
-                  {n + 1} / {d.pages.length}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={i + 1 >= d.pages.length}
-              onClick={() => a.open(d, i + 1)}
-            >
-              <ChevronRight />
-            </button>
-            {["勾画", "高亮"].map((t, n) => (
-              <button
-                className={tool === t ? "active" : ""}
-                key={t}
-                onClick={() => {
-                  toggle(true);
-                  choose(tool === t ? "" : t);
-                }}
-              >
-                {n ? <Highlighter /> : <Pencil />}
-                {t}
-              </button>
+      <div className="reader">
+        <div
+          className="panel toolbar readerToolbar row"
+          aria-label="阅读工具"
+          ref={toolbar}
+        >
+          <button
+            aria-label="上一页"
+            disabled={!i}
+            onClick={() => a.open(d, i - 1)}
+          >
+            <ChevronLeft />
+          </button>
+          <select
+            className="readerPagePicker"
+            aria-label="页码与页面标题"
+            title="按页码或标题跳转"
+            value={i}
+            onChange={(e) => a.open(d, +e.target.value)}
+          >
+            {d.pages.map((p, n) => (
+              <option value={n} key={n}>
+                {n + 1} / {d.pages.length}
+                {p.title ? " · " + p.title : ""}
+              </option>
             ))}
+          </select>
+          <button
+            aria-label="下一页"
+            disabled={i + 1 >= d.pages.length}
+            onClick={() => a.open(d, i + 1)}
+          >
+            <ChevronRight />
+          </button>
+          {["勾画", "高亮"].map((t, n) => (
             <button
-              title="撤销"
-              disabled={!lines.length}
-              onClick={() => a.mark(x.key, { strokes: lines.slice(0, -1) })}
-            >
-              <Undo2 />
-            </button>
-            <button
-              title="显示或隐藏批注"
+              className={tool === t ? "active" : ""}
+              aria-pressed={tool === t}
+              key={t}
               onClick={() => {
-                toggle(!visible);
-                choose("");
+                toggle(true);
+                choose(tool === t ? "" : t);
               }}
             >
-              {visible ? <Eye /> : <EyeOff />}
+              {n ? <Highlighter /> : <Pencil />}
+              {t}
+            </button>
+          ))}
+          <button
+            aria-label="撤销上一笔"
+            title="撤销上一笔"
+            disabled={!lines.length}
+            onClick={() => a.mark(x.key, { strokes: lines.slice(0, -1) })}
+          >
+            <Undo2 />
+          </button>
+          <button
+            aria-label={visible ? "隐藏批注" : "显示批注"}
+            title={visible ? "隐藏批注" : "显示批注"}
+            aria-pressed={visible}
+            onClick={() => {
+              toggle(!visible);
+              choose("");
+            }}
+          >
+            {visible ? <Eye /> : <EyeOff />}
+          </button>
+          <div className="readerZoom" role="group" aria-label="页面缩放">
+            <button
+              aria-label="缩小页面"
+              title="缩小页面"
+              disabled={zoom <= 70}
+              onClick={() => setZoom((v) => Math.max(70, v - 10))}
+            >
+              <ZoomOut />
+            </button>
+            <input
+              type="range"
+              min="70"
+              max="180"
+              step="10"
+              value={zoom}
+              aria-label="缩放比例"
+              onChange={(e) => setZoom(+e.target.value)}
+            />
+            <button
+              className="readerZoomReset"
+              title="恢复 100%"
+              onClick={() => setZoom(100)}
+            >
+              {zoom}%
             </button>
             <button
-              className={notes ? "active" : ""}
-              title={
-                notes
-                  ? "隐藏右侧笔记与目录，进入更宽的专注阅读"
-                  : "显示右侧笔记与目录"
-              }
-              aria-pressed={notes}
-              onClick={() => show(!notes)}
+              aria-label="放大页面"
+              title="放大页面"
+              disabled={zoom >= 180}
+              onClick={() => setZoom((v) => Math.min(180, v + 10))}
             >
-              {notes ? "收起侧栏" : "展开侧栏"}
-            </button>
-            <button
-              className="readerCardJump"
-              title="直接跳到本页讲解、记忆要点和自测题"
-              onClick={() => {
-                const reduced = window.matchMedia(
-                  "(prefers-reduced-motion: reduce)",
-                ).matches;
-                document.getElementById("page-study-card")?.scrollIntoView({
-                  behavior: reduced ? "auto" : "smooth",
-                  block: "start",
-                });
-              }}
-            >
-              <Sparkles />
-              学习卡
+              <ZoomIn />
             </button>
           </div>
-          <div className="sheet" ref={page}>
+          <button
+            className="readerCardJump"
+            title="直接跳到本页讲解、记忆要点和自测题"
+            onClick={() => {
+              const card = document.getElementById("page-study-card");
+              if (!card) return;
+              const reduced = window.matchMedia(
+                "(prefers-reduced-motion: reduce)",
+              ).matches;
+              const sticky =
+                (window.matchMedia("(max-width: 930px)").matches ? 64 : 76) +
+                (toolbar.current?.offsetHeight || 0) +
+                12;
+              window.scrollTo({
+                top: Math.max(
+                  0,
+                  card.getBoundingClientRect().top + window.scrollY - sticky,
+                ),
+                behavior: reduced ? "auto" : "smooth",
+              });
+            }}
+          >
+            <Sparkles />
+            学习卡
+          </button>
+        </div>
+        <div
+          className="sheetViewport"
+          ref={viewport}
+          tabIndex={0}
+          role="region"
+          aria-label="课件页面，可上下滚动；使用缩放控件调整显示大小"
+        >
+          <div
+            className="sheet"
+            ref={page}
+            style={
+              {
+                width: zoom + "%",
+                "--page-scale": zoom / 100,
+              } as React.CSSProperties
+            }
+          >
             {d.ext === "pdf" ? (
               <Pdf key={d.id} x={x} />
             ) : /^(png|jpe?g|webp)$/.test(d.ext) ? (
@@ -426,139 +530,113 @@ export function Reader() {
               </svg>
             )}
           </div>
-          {d.ext === "lesson" && x.transcript && (
-            <details
-              className="panel transcript"
-              key={"transcript-" + x.key}
-              open={!x.image}
-            >
-              <summary>课堂文字稿 · 自动转写</summary>
-              <p>{x.transcript}</p>
-            </details>
-          )}
-          <section id="page-study-card" className="panel prose studyPanel">
-            <div className="row between studyPanelHead">
-              <div>
-                <span className="studyPanelKicker">本页考点</span>
-                <h2>学习卡片</h2>
-              </div>
-              {d.ext === "pdf" && a.config.vision && (
-                <button onClick={ocr}>
-                  <ScanText size={16} />
-                  识别文字
-                </button>
-              )}
-            </div>
-            <p className="studyPanelSource">{x.title}</p>
-            <StudyCard key={x.key} x={x} />
-            <h3>关联知识</h3>
-            {linked(a.all, x, a.state.links)
-              .slice(0, 8)
-              .map((y) => (
-                <button className="tag" key={y.key} onClick={() => a.jump(y)}>
-                  {y.stamp ? y.stamp.slice(0, 8) + " · " : ""}
-                  {y.title}
-                </button>
-              ))}
-            <button
-              className="tag"
-              onClick={() => {
-                a.setFocus(x.key);
-                a.go(3);
-              }}
-            >
-              <Network size={15} />
-              查看图谱
-            </button>
-            <div className="pageNext">
-              {nextPart ? (
-                <>
-                  <div>
-                    <small>继续往后学</small>
-                    <b>{nextPart.title}</b>
-                  </div>
-                  <button
-                    className="btn primary"
-                    onClick={() => a.open(d, nextPart.i)}
-                  >
-                    下一部分
-                    <ArrowRight size={16} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <small>已到这份资料的末尾</small>
-                    <b>回到今日复习，查看下一个建议</b>
-                  </div>
-                  <button className="btn soft" onClick={() => a.go(0)}>
-                    返回今日复习
-                  </button>
-                </>
-              )}
-            </div>
-          </section>
         </div>
-        {notes && (
-          <section className="panel notes">
-            {(target || (source && source !== x)) && (
-              <div className="studyContext">
-                {target && (
-                  <>
-                    <b>
-                      {target.title}　{target.weight}
-                    </b>
-                    <p>{target.detail}</p>
-                  </>
-                )}
-                <div className="row wrap">
-                  {target?.practice && (
-                    <button
-                      className="more"
-                      onClick={() =>
-                        jumpKey(
-                          x.key === target.practice
-                            ? target.key
-                            : target.practice!,
-                        )
-                      }
-                    >
-                      {x.key === target.practice ? "回到知识点" : "做习题"}
-                    </button>
-                  )}
-                  {source && source !== x && (
-                    <button className="more" onClick={() => a.jump(source)}>
-                      查看考纲
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            <h2>随堂笔记</h2>
-            <p>第 {i + 1} 页 · 自动保存</p>
-            <textarea
-              placeholder="记下思路、疑问或老师强调的重点…"
-              value={m.note || ""}
-              onChange={(e) => a.mark(x.key, { note: e.target.value })}
-            />
-            <button className="btn soft" onClick={() => a.ask()}>
-              <Sparkles size={16} />
-              询问本页
-            </button>
-            <h3>章节目录</h3>
-            <div className="outline">
-              {headings(d, a.state).map(({ i: j, title }, index) => (
-                <button
-                  key={index}
-                  onClick={() => a.open(d, j)}
-                  className={section?.i === j ? "active" : ""}
-                >
-                  {j + 1}　{title}
-                </button>
-              ))}
-            </div>
-          </section>
+        {d.ext === "lesson" && x.transcript && (
+          <details
+            className="panel transcript"
+            key={"transcript-" + x.key}
+            open={!x.image}
+          >
+            <summary>课堂文字稿 · 自动转写</summary>
+            <p>{x.transcript}</p>
+          </details>
         )}
+        <section id="page-study-card" className="panel prose studyPanel">
+          <div className="row between studyPanelHead">
+            <div>
+              <span className="studyPanelKicker">本页考点</span>
+              <h2>学习卡片</h2>
+            </div>
+            {d.ext === "pdf" && a.config.vision && (
+              <button onClick={ocr}>
+                <ScanText size={16} />
+                识别文字
+              </button>
+            )}
+          </div>
+          <p className="studyPanelSource">{x.title}</p>
+          <StudyCard key={x.key} x={x} />
+          {(target || (source && source !== x)) && (
+            <div className="studyContext embedded">
+              {target && (
+                <>
+                  <b>
+                    {target.title}　{target.weight}
+                  </b>
+                  <p>{target.detail}</p>
+                </>
+              )}
+              <div className="row wrap">
+                {target?.practice && (
+                  <button
+                    className="more"
+                    onClick={() =>
+                      jumpKey(
+                        x.key === target.practice
+                          ? target.key
+                          : target.practice!,
+                      )
+                    }
+                  >
+                    {x.key === target.practice ? "回到知识点" : "做习题"}
+                  </button>
+                )}
+                {source && source !== x && (
+                  <button className="more" onClick={() => a.jump(source)}>
+                    查看考纲
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <h3>关联知识</h3>
+          {linked(a.all, x, a.state.links)
+            .slice(0, 8)
+            .map((y) => (
+              <button className="tag" key={y.key} onClick={() => a.jump(y)}>
+                {y.stamp ? y.stamp.slice(0, 8) + " · " : ""}
+                {y.title}
+              </button>
+            ))}
+          <button
+            className="tag"
+            onClick={() => {
+              a.setFocus(x.key);
+              a.go(3);
+            }}
+          >
+            <Network size={15} />
+            查看图谱
+          </button>
+          <div className="pageNext">
+            {nextPart ? (
+              <>
+                <div>
+                  <small>继续往后学</small>
+                  <b>{nextPart.title}</b>
+                </div>
+                <button
+                  className="btn primary"
+                  onClick={() => a.open(d, nextPart.i)}
+                >
+                  下一部分
+                  <ArrowRight size={16} />
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <small>已到这份资料的末尾</small>
+                  <b>回到今日复习，查看下一个建议</b>
+                </div>
+                <button className="btn soft" onClick={() => a.go(0)}>
+                  返回今日复习
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+        <PageNotes key={"page-notes-" + x.key} x={x} />
       </div>
     </>
   );
