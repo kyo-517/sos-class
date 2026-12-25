@@ -216,6 +216,14 @@ export type AgentState = {
       generatedAt: number;
     }[];
   };
+  webResearchCache?: Record<
+    string,
+    {
+      candidates: any[];
+      concepts: any[];
+      searchedAt: number;
+    }
+  >;
 };
 
 export type LearningProfile = {

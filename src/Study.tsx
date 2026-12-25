@@ -920,6 +920,15 @@ export function MapView() {
       a.state.agent?.knowledge?.nodes.find((item) => item.id === id)?.title ||
         "",
     );
+    const cached = a.state.agent?.webResearchCache?.[id];
+    setWebRepair({
+      nodeId: id,
+      loading: false,
+      candidates: cached?.candidates || [],
+      concepts: cached?.concepts || [],
+      error: "",
+    });
+    setExplainError("");
   }
   const nodeText = (item: NonNullable<typeof node>) =>
     item.kind === "formula" && item.formula
@@ -953,6 +962,21 @@ export function MapView() {
             ? ""
             : "没有找到匹配的公开资料，可换一个更具体的标题后重试。",
       });
+      if (data.candidates?.length || data.concepts?.length)
+        a.update((state) => ({
+          ...state,
+          agent: {
+            ...state.agent,
+            webResearchCache: {
+              ...state.agent?.webResearchCache,
+              [node.id]: {
+                candidates: data.candidates || [],
+                concepts: data.concepts || [],
+                searchedAt: data.searchedAt || Date.now(),
+              },
+            },
+          },
+        }));
     } catch (error: any) {
       setWebRepair({
         nodeId: node.id,
@@ -1123,6 +1147,7 @@ export function MapView() {
         },
       };
     });
+    removeCachedResearch(node.id, candidate, "formula");
     chooseNode(formulaId);
   }
   function acceptWebConcept(candidate: any) {
@@ -1198,7 +1223,38 @@ export function MapView() {
       ...old,
       concepts: old.concepts.filter((item) => item !== candidate),
     }));
+    removeCachedResearch(parent.id, candidate, "concept");
     chooseNode(id);
+  }
+  function removeCachedResearch(
+    nodeId: string,
+    candidate: any,
+    type: "formula" | "concept",
+  ) {
+    a.update((state) => {
+      const cached = state.agent?.webResearchCache?.[nodeId];
+      if (!cached) return state;
+      return {
+        ...state,
+        agent: {
+          ...state.agent,
+          webResearchCache: {
+            ...state.agent?.webResearchCache,
+            [nodeId]: {
+              ...cached,
+              candidates:
+                type === "formula"
+                  ? cached.candidates.filter((item) => item !== candidate)
+                  : cached.candidates,
+              concepts:
+                type === "concept"
+                  ? cached.concepts.filter((item) => item !== candidate)
+                  : cached.concepts,
+            },
+          },
+        },
+      };
+    });
   }
   function build(enhance = false) {
     if (enhance) localStorage.setItem("agent-build-" + a.id, "ai");
@@ -1661,7 +1717,7 @@ export function MapView() {
               )}
             </h3>
             <p className="knowledgeExplanation">
-              {node.summary.replaceAll("**", "")}
+              <MathText text={node.summary.replaceAll("**", "")} />
             </p>
             <div className="localExplainBox">
               <div>
@@ -1735,14 +1791,15 @@ export function MapView() {
                       </button>
                       <button
                         className="btn soft"
-                        onClick={() =>
+                        onClick={() => {
                           setWebRepair((old) => ({
                             ...old,
                             concepts: old.concepts.filter(
                               (item) => item !== candidate,
                             ),
-                          }))
-                        }
+                          }));
+                          removeCachedResearch(node.id, candidate, "concept");
+                        }}
                       >
                         不采用
                       </button>
@@ -1770,14 +1827,15 @@ export function MapView() {
                       </button>
                       <button
                         className="btn soft"
-                        onClick={() =>
+                        onClick={() => {
                           setWebRepair((old) => ({
                             ...old,
                             candidates: old.candidates.filter(
                               (item) => item !== candidate,
                             ),
-                          }))
-                        }
+                          }));
+                          removeCachedResearch(node.id, candidate, "formula");
+                        }}
                       >
                         不采用
                       </button>
