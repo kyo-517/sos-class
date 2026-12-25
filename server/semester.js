@@ -246,6 +246,38 @@ export function semester(home, s, b = {}) {
 // Player-selected ordinary same-origin MP4 only. Never reuse cookies or persist URLs.
 const transfers = new Set();
 const queues = new Map();
+// Keep a small number of lessons moving at once. Each lesson already has two
+// bounded range requests in flight, so three keeps memory and server pressure
+// predictable while still allowing independent player tabs to make progress.
+const parallel = Math.max(
+  1,
+  Math.min(6, Math.floor(Number(process.env.STUDY_DOWNLOAD_CONCURRENCY)) || 3),
+);
+function drain(id) {
+  const queue = queues.get(id);
+  if (!queue) return;
+  while (queue.running < parallel && queue.waiting.length) {
+    const task = queue.waiting.shift();
+    queue.running++;
+    Promise.resolve()
+      .then(task)
+      .catch(() => {})
+      .finally(() => {
+        queue.running--;
+        drain(id);
+      });
+  }
+  if (!queue.running && !queue.waiting.length) queues.delete(id);
+}
+function enqueue(id, task) {
+  let queue = queues.get(id);
+  if (!queue) {
+    queue = { running: 0, waiting: [] };
+    queues.set(id, queue);
+  }
+  queue.waiting.push(task);
+  drain(id);
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function requestRange(url, start, end, length) {
   const r = await fetch(url, {
@@ -368,6 +400,6 @@ export async function offer(home, s, b) {
       transfers.delete(tag);
     }
   };
-  queues.set(s.id, (queues.get(s.id) || Promise.resolve()).then(task));
+  enqueue(s.id, task);
   return { accepted: true };
 }
