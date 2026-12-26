@@ -93,7 +93,7 @@ if CommandLine.arguments[2] == "audio" {
   var previous = [UInt8]()
   var last = ""
   var count = 0
-  for time in stride(from: 0, to: total, by: stable ? 15000 : 6000) {
+  for time in stride(from: 0, to: total, by: stable ? 10000 : 6000) {
     autoreleasepool {
       var actual = CMTime.zero
       guard
@@ -132,7 +132,7 @@ if CommandLine.arguments[2] == "audio" {
         candidates[i].last = time
         candidates[i].seen += 1
         since = candidates[i].first
-        guard !candidates[i].emitted && candidates[i].seen >= 4 && time - since >= 120000 else { return }
+        guard !candidates[i].emitted && candidates[i].seen >= 3 && time - since >= 20000 else { return }
         candidates[i].emitted = true
         if !full && candidates.contains(where: { $0.full && $0.emitted && time - $0.last < 60000 }) { return }
       } else {

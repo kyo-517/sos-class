@@ -526,8 +526,8 @@ export function Assistant() {
     }
     if (
       !copy &&
-      supportedCourse(a.space?.name) &&
-      /^(同步本学期回放|同步本学期字幕|暂停回放同步|查看回放进度|查看字幕进度)$/.test(
+      supportedCourse(a.id) &&
+      /^(同步本学期回放|同步本学期字幕(?:和课件)?|暂停回放同步|查看回放进度|查看字幕进度)$/.test(
         command,
       )
     ) {
@@ -955,7 +955,7 @@ export function Assistant() {
             <p>点回答中的编号，回到资料原页。</p>
             {[
               ...prompts,
-              ...(supportedCourse(a.space?.name)
+              ...(supportedCourse(a.id)
                 ? ["同步本学期字幕", "查看回放进度"]
                 : []),
             ].map((t) => (

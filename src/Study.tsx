@@ -1456,7 +1456,10 @@ export function MapView() {
       <section className="panel knowledgeEmpty">
         <Network size={30} />
         <h2>先导入课程资料</h2>
-        <p>Agent 会从课件和教材中抽取概念与公式，再组织成可点击的知识网络。</p>
+        <p>
+          Agent
+          会从课件、教材和课堂回放中抽取概念与公式，再组织成可点击的知识网络。
+        </p>
         <button className="btn primary" onClick={() => a.setModal("upload")}>
           添加课程资料
         </button>
@@ -1468,7 +1471,7 @@ export function MapView() {
         <Sparkles size={30} />
         <h2>让 Agent 搭建这门课的知识图谱</h2>
         <p>
-          本地流程会直接提取课件中的概念和公式，并关联对应公式、相邻内容和共同关键词；不会编造资料里没有的公式。
+          本地流程会从课件、教材和课堂回放中提取概念，并关联对应公式、相邻内容和共同关键词；不会编造资料里没有的公式。
         </p>
         <div className="row wrap knowledgeStart">
           <button

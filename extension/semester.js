@@ -7,12 +7,12 @@
   )
     return;
   const title = document.title.replace(/\s/g, "");
-  const course = title.startsWith("机器学习")
-    ? "机器学习"
-    : /^(计算机数学基础[IⅠ1]?|数学分析)20/.test(title)
-      ? "数学分析"
-      : "";
-  if (!course) return;
+  const course = document.title
+    .trim()
+    .match(
+      /^(.+?)\s*20\d\d-\d\d-\d\d\s*第\s*\d{1,2}(?:\s*-\s*\d{1,2})?\s*节$/,
+    )?.[1]
+    .trim();
   const root = document.getElementById("sos-semester");
   if (root) {
     root.dispatchEvent(new Event("sos-close"));
@@ -25,13 +25,23 @@
   document.body.append(box);
   const shadow = box.attachShadow({ mode: "closed" });
   shadow.innerHTML =
-    '<section style="background:white;color:#24324b;padding:14px 18px;border:1px solid #caddff;border-radius:14px;box-shadow:0 6px 22px #19244f33;font:14px/1.7 system-ui"><b>SOS Class · 学期同步</b><p style="margin:6px 0"></p><button style="border:0;padding:8px 12px;border-radius:9px;color:white;background:#375dc9;cursor:pointer">连接本课程</button></section>';
+    '<section style="background:white;color:#24324b;padding:14px 18px;border:1px solid #caddff;border-radius:14px;box-shadow:0 6px 22px #19244f33;font:14px/1.7 system-ui"><b>SOS Class · 学期同步</b><p style="margin:6px 0"></p><input aria-label="目标工作区" placeholder="工作区名称或 ID（默认同名）" style="width:95%;margin-bottom:8px;padding:5px"><button style="border:0;padding:8px 12px;border-radius:9px;color:white;background:#375dc9;cursor:pointer">连接本课程</button></section>';
   const button = shadow.querySelector("button"),
     say = (s) => (shadow.querySelector("p").textContent = s);
-  say(course + " · 只处理本机任务指定的日期。请保留此页。");
+  const workspace = shadow.querySelector("input");
+  if (!course) {
+    say("未识别课程名、日期或节次，请等播放器加载后再点扩展。");
+    button.disabled = true;
+    return;
+  }
+  say(course + " · 默认连接同名工作区，请保留此页。");
   const wait = (t) => new Promise((r) => setTimeout(r, t));
   const send = async (o) => {
-    const res = await chrome.runtime.sendMessage({ ...o, course });
+    const res = await chrome.runtime.sendMessage({
+      ...o,
+      course,
+      workspace: workspace.value.trim(),
+    });
     if (res?.error || !res) throw Error(res?.error || "扩展连接中断");
     return res;
   };
@@ -41,7 +51,7 @@
         el,
         key: el.innerText
           .replace(/\s/g, "")
-          .match(/20\d\d-\d\d-\d\d第\d+-\d+节/)?.[0],
+          .match(/20\d\d-\d\d-\d\d第\d{1,2}(?:-\d{1,2})?节/)?.[0],
         missing: el.innerText.includes("无回放"),
       }))
       .filter((x) => x.key);
@@ -70,7 +80,7 @@
     let found = check();
     for (const direction of ["right_btn", "left_btn", "right_btn"]) {
       const seen = new Set();
-      for (let i = 0; i < 10 && !found; i++) {
+      for (let i = 0; i < 100 && !found; i++) {
         if (seen.has(signature())) break;
         seen.add(signature());
         if (!(await turn(direction))) break;
@@ -84,11 +94,13 @@
   box.addEventListener("sos-close", () => (running = false));
   button.onclick = async () => {
     if (running) {
+      workspace.disabled = false;
       running = false;
       button.textContent = "连接本课程";
       say("停止领取新任务");
       return;
     }
+    workspace.disabled = true;
     running = true;
     button.textContent = "停止领取";
     try {
@@ -132,6 +144,7 @@
       }
     } catch (e) {
       say("已暂停 · " + e.message);
+      workspace.disabled = false;
       running = false;
       button.textContent = "重新连接";
     }

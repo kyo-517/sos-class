@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 type Row = {
   key: string;
   indexed: boolean;
+  slides?: number;
+  base?: string;
   bytes?: number;
   updated?: number;
   total?: number;
@@ -36,8 +38,8 @@ function dates() {
   const to = localDate(today);
   return { from: from > to ? to : from, to };
 }
-export function supportedCourse(name?: string) {
-  return name === "数学分析" || name === "机器学习";
+export function supportedCourse(id?: string) {
+  return !!id && id !== "demo";
 }
 export async function semesterAction(
   id: string,
@@ -153,12 +155,18 @@ export function Semester({ id }: { id: string }) {
           />
         </div>
       )}
+      {!state?.online && (
+        <small>
+          在同济回放页点击扩展，连接到「{a.space?.name}」以同步字幕和课件截图。
+        </small>
+      )}
       {error && <p role="alert">{error}</p>}
       <details>
         <summary>查看课次与日期</summary>
         <p>
           在 Chrome 打开这门课的任一回放，点 SOS Class
-          扩展中的「连接本课程」。原片分片用于断点续传，入库校验通过后自动清理。
+          扩展中的「连接本课程」。默认按课程名匹配，也可在扩展中填写工作区名称或
+          ID（{id}）。原片分片用于断点续传，入库校验通过后自动清理。
           保留字幕、分段、课件截图和关联页，点击「学校回放」返回原站。
         </p>
         <div className="row wrap">
@@ -177,8 +185,22 @@ export function Semester({ id }: { id: string }) {
           />
         </div>
         {state?.rows.map((r) => (
-          <div className="row" key={r.key}>
+          <div className="row wrap" key={r.key}>
             <span>{r.key}</span>
+            {r.base && r.subtitle && (
+              <a
+                className="more"
+                download={state.course + r.key + ".zip"}
+                href={
+                  "/api/replay-export?space=" +
+                  encodeURIComponent(id) +
+                  "&base=" +
+                  encodeURIComponent(r.base)
+                }
+              >
+                {r.slides ? "导出字幕和课件" : "导出字幕"}
+              </a>
+            )}
             {a.docs
               .filter((d) => d.ext === "lesson" && d.name.includes(r.key))
               .map((d) => (
@@ -194,7 +216,8 @@ export function Semester({ id }: { id: string }) {
               {r.job?.status.startsWith("未完成")
                 ? r.job.status
                 : r.indexed
-                  ? "已入库"
+                  ? "已入库 · " +
+                    (r.slides ? r.slides + " 张课件截图" : "未提取到课件截图")
                   : r.subtitle
                     ? "字幕已保存"
                     : r.job

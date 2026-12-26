@@ -23,9 +23,11 @@ export function KnowledgeReading({
         ? "本机资料整理"
         : node.summaryOrigin === "source-definition"
           ? "课件原文"
-          : node.summaryOrigin === "web"
-            ? "联网补充"
-            : "";
+          : node.summaryOrigin === "replay"
+            ? "课堂回放整理"
+            : node.summaryOrigin === "web"
+              ? "联网补充"
+              : "";
   const summary = (
     <p className="knowledgeExplanation">
       <MathText text={node.summary.replaceAll("**", "")} />

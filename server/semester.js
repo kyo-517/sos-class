@@ -1,3 +1,4 @@
+import { mediaName } from "./course.js";
 import fs from "node:fs";
 import path from "node:path";
 import { jobStatus } from "./ingest.js";
@@ -7,11 +8,11 @@ const validDay = (d) =>
   /^20\d\d-\d\d-\d\d$/.test(d) &&
   Number.isFinite(Date.parse(d)) &&
   new Date(d).toISOString().startsWith(d);
-const allowed = ["机器学习", "数学分析"];
+
 const validKey = (k) =>
   typeof k === "string" &&
   validDay(k.slice(0, 10)) &&
-  /^20\d\d-\d\d-\d\d第\d{1,2}-\d{1,2}节$/.test(k);
+  /^20\d\d-\d\d-\d\d第\d{1,2}(?:-\d{1,2})?节$/.test(k);
 const read = (file, init) => {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -33,13 +34,34 @@ export function paired(home, req) {
   );
 }
 export function semester(home, s, b = {}) {
-  if (!s || !allowed.includes(s.name))
-    throw Error("需要机器学习或数学分析工作区");
+  if (!s?.name || s.id === "demo") throw Error("请选择课程工作区");
+  const prefix = mediaName(s.name);
   const dir = path.join(home, "semester", s.id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, "schedule.json");
   const plan = read(file, { enabled: false, items: {} });
   const { action, key } = b;
+  if (b.course !== undefined) {
+    const source = b.source;
+    if (!/^\d{1,30}:\d{1,30}$/.test(source || ""))
+      throw Error("无法识别平台课程编号，请重新加载扩展");
+    const existing = Object.values(plan.items).find((item) => item.room)?.room;
+    const matches = (room) => {
+      const params = new URL(room).searchParams;
+      return (
+        source === params.get("tenant_code") + ":" + params.get("course_id")
+      );
+    };
+    if (
+      (plan.source && plan.source !== source) ||
+      (existing && !matches(existing)) ||
+      (b.room && !matches(b.room))
+    )
+      throw Error("此工作区已关联其他课程，请使用独立工作区");
+    if (!plan.source && action !== "heartbeat") throw Error("请先连接课程页");
+    // An idle connection alone should not permanently bind an empty workspace.
+    if (plan.enabled) plan.source = source;
+  }
   const local = path.join(home, "staging", s.id);
   fs.mkdirSync(local, { recursive: true, mode: 0o700 });
   if (action === "sync") {
@@ -70,7 +92,7 @@ export function semester(home, s, b = {}) {
     if (b.message) plan.error = String(b.message).slice(0, 100);
   } else if (action === "catalog") {
     if (!plan.enabled) return { enabled: false };
-    for (const entry of b.entries.slice(0, 90)) {
+    for (const entry of b.entries.slice(0, 2000)) {
       if (!validKey(entry.key)) continue;
       const old = plan.items[entry.key];
       if (!old || old.status === "无回放" || old.status === "待处理")
@@ -93,7 +115,7 @@ export function semester(home, s, b = {}) {
       throw Error("任务不在本次同步范围");
     const entry = plan.items[key];
     const partial = path.join(dir, key + ".part");
-    const final = path.join(local, s.name + key + ".mp4");
+    const final = path.join(local, prefix + key + ".mp4");
     const size = fs.existsSync(partial) ? fs.statSync(partial).size : 0;
     if (entry.status === "已保存") return { done: true };
     if (entry.status === "无回放") throw Error("该课次没有回放");
@@ -115,11 +137,12 @@ export function semester(home, s, b = {}) {
         !b.text.includes("-->")
       )
         throw Error("无可用字幕");
-      fs.writeFileSync(path.join(local, s.name + key + ".vtt"), b.text, {
-        flag: "wx",
+      const captions = path.join(local, prefix + key + ".vtt");
+      fs.writeFileSync(b.withVideo ? final + ".captions" : captions, b.text, {
+        flag: b.withVideo ? "w" : "wx",
         mode: 0o600,
       });
-      entry.status = "已保存";
+      if (!b.withVideo) entry.status = "已保存";
       entry.source = "平台字幕";
     } else if (action === "offset") {
       if (
@@ -157,7 +180,7 @@ export function semester(home, s, b = {}) {
     ) {
       if (!fs.existsSync(final)) fs.renameSync(partial, final);
       entry.status = "已保存";
-      entry.source = "本地语音识别";
+      if (!entry.source) entry.source = "本地语音识别";
     }
     entry.updated = Date.now();
     save(file, plan);
@@ -215,13 +238,17 @@ export function semester(home, s, b = {}) {
   };
   if (action === "heartbeat" || action === "catalog") return work;
   const jobs = jobStatus(home, s.id).jobs;
-  const published = new Set();
+  const published = new Map();
   const archive = path.join(home, "replays", s.id);
   if (fs.existsSync(archive))
     for (const n of fs.readdirSync(archive)) {
       if (n.endsWith(".lesson.json")) {
         const info = read(path.join(archive, n), {});
-        if (info.compact && info.chapters?.length) published.add(info.title);
+        if (info.compact && info.chapters?.length)
+          published.set(info.title, {
+            slides: info.details?.slides?.length || 0,
+            base: n.slice(0, -12),
+          });
       }
     }
   return {
@@ -232,12 +259,13 @@ export function semester(home, s, b = {}) {
     scanned: plan.scanned,
     rows: rows.map((r) => ({
       ...r,
-      indexed: published.has(s.name + r.key),
+      indexed: published.has(prefix + r.key),
+      ...published.get(prefix + r.key),
       localTransfer: transfers.has(s.id + "/" + r.key),
       subtitle: fs.existsSync(
-        path.join(home, "subtitles", s.id, s.name + r.key + ".vtt"),
+        path.join(home, "subtitles", s.id, prefix + r.key + ".vtt"),
       ),
-      job: jobs.find((j) => j.name.startsWith(s.name + r.key + ".")),
+      job: jobs.find((j) => j.name.startsWith(prefix + r.key + ".")),
     })),
     subtitles: path.join(home, "subtitles", s.id),
   };
@@ -308,7 +336,7 @@ export async function offer(home, s, b) {
     total > 5 * 1024 ** 3
   )
     return { accepted: false };
-  const spec = semester(home, s, { action: "status" });
+  const spec = semester(home, s, { ...b, action: "status" });
   if (
     !spec.enabled ||
     !spec.rows.some((r) => r.key === key && r.status === "下载中")

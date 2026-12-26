@@ -107,7 +107,7 @@ export const agentTools: Record<string, ToolDefinition> = {
     name: "build_knowledge_graph",
     label: "搭建知识关系图",
     description:
-      "从当前课程的课件中提取概念与公式，建立对应、相邻和共同关键词关系。",
+      "从当前课程的课件、教材和课堂回放中提取概念与公式，建立对应、相邻和共同关键词关系。",
     run: ({ all, state, now }) => {
       const revision = knowledgeRevision(all);
       const existing = state.agent?.knowledge;

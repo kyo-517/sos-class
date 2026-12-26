@@ -866,7 +866,7 @@ test("a grounded cloud summary can become editable exam hints when structured ex
   assert.match(found[1].title, /无需死记/);
 });
 
-test("knowledge graph excludes generated quizzes and question-like caption titles", () => {
+test("knowledge graph accepts replay concepts while excluding generated quizzes and spoken filler", () => {
   const slides = doc("slides", "操作系统课件", [
     { title: "进程同步与互斥", text: "信号量与 PV 操作。" },
     { title: "最佳适应算法", text: "合并相邻空闲分区。" },
@@ -880,13 +880,33 @@ test("knowledge graph excludes generated quizzes and question-like caption title
     ),
     ext: "quiz",
   };
+  const replay = {
+    ...doc(
+      "captions",
+      "课堂字幕",
+      [
+        {
+          title: "热传导方程",
+          text: "热传导方程描述温度随时间和空间的变化规律。",
+        },
+        { title: "接下来我们看这个例子", text: "由边界条件确定方程的解。" },
+      ],
+      "课堂回放",
+    ),
+    ext: "lesson",
+    compact: true,
+    subtitled: true,
+  };
   const state = { ...empty, exam: { roles: { slides: "课件" } } };
-  const graph = buildKnowledgeGraph(items([slides, generated], state), state);
+  const graph = buildKnowledgeGraph(
+    items([generated, replay, slides], state),
+    state,
+  );
   assert.deepEqual(
     graph.nodes.map((x) => x.title),
-    ["进程同步与互斥", "最佳适应算法"],
+    ["进程同步与互斥", "最佳适应算法", "热传导方程"],
   );
-  assert.ok(graph.revision.startsWith("v17-"));
+  assert.ok(graph.revision.startsWith("v18-"));
 });
 
 test("confirmed web concepts and formulas survive graph rebuild with external provenance", () => {

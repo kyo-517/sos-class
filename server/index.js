@@ -1,5 +1,8 @@
 import { connector } from "./connector.js";
 import { inventory, issue, deliver, receive } from "./packages.js";
+import { replayExport } from "./replay-export.js";
+import { replayPages } from "./replay-doc.js";
+import { courseSpace } from "./course.js";
 import { semester, paired, offer } from "./semester.js";
 import {
   watchInboxes,
@@ -11,8 +14,6 @@ import { prepare, nearest } from "./vectors.js";
 import { settings, verifyModel } from "./model.js";
 import { restore, recognize } from "./scan.js";
 import { concept } from "./agent.js";
-import { lessonFrame } from "../src/chapters.ts";
-import { readTime } from "../src/replay.ts";
 import {
   streamFile,
   studioDir,
@@ -175,38 +176,7 @@ async function scan(s) {
             recorded.set(file, {
               rows: info.details.cues.map((c) => [c.time, c.end, c.text]),
             });
-          const slides = [
-            ...(info.details?.slides || []).filter(
-              (slide) => slide?.image && Number.isFinite(slide.time),
-            ),
-            ...info.chapters
-              .filter((chapter) => chapter.image)
-              .map((chapter) => ({
-                time: readTime(chapter.start),
-                image: chapter.image,
-              })),
-          ];
-          const pages = info.chapters.map((c) => ({
-            title: c.title,
-            stamp: c.start,
-            endStamp: c.stop,
-            sourceKey: c.ref,
-            image: c.image || lessonFrame(c.start, c.stop, slides)?.image,
-            transcript: c.transcript,
-            text: [
-              c.title,
-              c.start + " – " + c.stop,
-              c.source,
-              c.pageLabel,
-              c.note,
-              c.transcript,
-            ]
-              .filter(Boolean)
-              .join("\n"),
-            formula: [],
-            question: "如何解释「" + c.title + "」？",
-            answer: c.note || c.transcript?.slice(0, 300) || c.pageLabel,
-          }));
+          const pages = replayPages(info);
           cache.set(file, {
             recording: !!info.recording,
             subtitled: !!info.details?.cues?.length,
@@ -413,7 +383,7 @@ http
         return json(
           await offer(
             home,
-            spaces.find((s) => s.name === body.course),
+            courseSpace(spaces, body.course, body.workspace),
             body,
           ),
         );
@@ -431,7 +401,7 @@ http
         return json(
           semester(
             home,
-            spaces.find((s) => s.name === body.course),
+            courseSpace(spaces, body.course, body.workspace),
             body,
           ),
         );
@@ -496,6 +466,13 @@ http
           { timeout: 12000 },
         );
         return json(JSON.parse(stdout));
+      }
+      if (route === "/api/replay-export" && req.method === "GET") {
+        const base = query.get("base");
+        const zip = replayExport(home, s.id, base);
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader("Content-Disposition", "attachment");
+        return res.end(zip);
       }
       if (route === "/api/lesson" && !post) {
         const base = query.get("base") || "";

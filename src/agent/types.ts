@@ -66,7 +66,8 @@ export type KnowledgeNode = {
   kind: KnowledgeNodeKind;
   title: string;
   summary: string;
-  summaryOrigin?: "source-definition" | "local-extract" | "model-rag" | "web";
+  summaryOrigin?:
+    "source-definition" | "replay" | "local-extract" | "model-rag" | "web";
   summaryEvidence?: string[];
   formula?: string;
   symbols?: string[];

@@ -15,6 +15,7 @@ OUT = ROOT / "artifacts"
 OUT.mkdir(exist_ok=True)
 LOCK = json.loads(Path("package-lock.json").read_text())
 VERSION = LOCK["version"]
+EXTENSION_VERSION = json.loads(Path("extension/manifest.json").read_text())["version"]
 RUNTIME = "node-v24.24.0-"
 CHECKS = {
     "darwin-arm64": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
@@ -105,5 +106,28 @@ def package(target):
     print(result, result.stat().st_size, flush=True)
 
 
+def package_extension():
+    """Ship the unpacked browser extension separately without duplicating sources."""
+    result = OUT / f"SOS-Class-Replay-Extension-{EXTENSION_VERSION}.zip"
+    instructions = """SOS Class · 同济回放扩展
+
+1. 完整解压本文件。
+2. 在 Chrome 打开 chrome://extensions，开启右上角“开发者模式”。
+3. 首次安装点“加载已解压的扩展程序”，选择解压后的 extension 文件夹。
+4. 已安装同一文件夹的旧扩展时，用 extension 文件夹覆盖旧文件，再在扩展卡片上点“重新加载”。保留原文件夹可沿用扩展 ID，无需重新配对。
+5. 回到 SOS Class 的“回放与录制”，打开同济课程回放，点扩展并选择“连接本课程”。
+
+使用课程同步前，请按 SOS Class 文档将扩展 ID 保存为 ~/.sos-class/extension.json。
+扩展只在本机处理获准保存的课程资料，不读取账号密码或导出浏览器 Cookie。
+"""
+    with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.writestr("安装说明.txt", instructions)
+        for f in sorted(Path("extension").iterdir()):
+            if f.is_file() and not f.is_symlink():
+                z.write(f, "extension/" + f.name)
+    print(result, result.stat().st_size, flush=True)
+
+
+package_extension()
 for target in sys.argv[1:] or CHECKS:
     package(target)

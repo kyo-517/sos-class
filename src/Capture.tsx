@@ -670,9 +670,9 @@ export default function Capture() {
         <small>
           {math
             ? "数学分析对应「计算机数学基础」· 每周四下午。请在 Chrome 显示同济课表后读取，或选择下方日期并导入对应的字幕或录音。"
-            : "在独立 Chrome 窗口显示学校课表或操作系统回放，可读取周一机器学习、周四计算机数学基础、操作系统课次及专站章节。"}
+            : "在独立 Chrome 窗口显示同济课表，可读取当前工作区的同名课程。"}
         </small>
-        {supportedCourse(a.space?.name) && <Semester id={a.id} key={a.id} />}
+        {supportedCourse(a.id) && <Semester id={a.id} key={a.id} />}
         {a.id !== "demo" && <Inbox id={a.id} />}
         <div className="row wrap">
           {math &&

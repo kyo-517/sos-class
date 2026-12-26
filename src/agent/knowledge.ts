@@ -40,9 +40,10 @@ export function knowledgeRevision(all: Item[]) {
       [x.key, x.title, x.formula.join("¦"), x.d.created, x.stamp].join(":"),
     )
     .join("|");
-  // v17 requires the concept itself to be the grammatical subject.
+  // v18 admits bounded lecture titles as sources when a course has no slides,
+  // or uses them to enrich existing concepts. Bump this to rebuild old graphs.
   // The prefix changes the revision so polluted legacy graphs rebuild once.
-  return "v17-" + hash(raw) + ":" + all.length;
+  return "v18-" + hash(raw) + ":" + all.length;
 }
 
 function cleanTitle(raw: string) {
@@ -406,6 +407,21 @@ export function explanationPrompt(
   ].join("\n\n");
 }
 
+const spokenFragment =
+  /^(?:今天|我们|大家|老师|同学们|现在|下面|接下来|这一节|本节|先来|先看|来看|看一下|举个例子|比如说|例如|就是说|什么叫|那么|然后|所以|但是|如果|怎么|为什么|是不是|对不对|懂了吗|明白)/;
+
+function usableReplayTitle(item: Item) {
+  if (item.d.preview || item.d.course === "课堂复习") return false;
+  const title = cleanTitle(item.title);
+  return (
+    usefulTitle(title) &&
+    title.length >= 2 &&
+    title.length <= 32 &&
+    !spokenFragment.test(title) &&
+    !questionLikeTitle(title)
+  );
+}
+
 function usableItems(all: Item[], state: State) {
   const visible = all.filter(
     (x) =>
@@ -413,20 +429,27 @@ function usableItems(all: Item[], state: State) {
       !isScope(role(x.d, state)) &&
       !omitted(state, x.d, x.i),
   );
-  return visible.filter((x) => {
-    const sourceRole = role(x.d, state);
-    if (!["教材", "课件", "补充资料"].includes(sourceRole)) return false;
-    if (!["pdf", "pptx", "docx", "md", "txt"].includes(x.d.ext)) return false;
-    if (
-      /精选自测|自动自测|自动转写|逐字稿|字幕|知识图谱|知识关系图|考情线索|导学单|guidance|实验(?:报告|指导|说明|[一二三四五六七八九十\d])|实验报告|调试记录|答案解析|习题解答|参考答案|源代码|源码|课程设计/i.test(
-        x.d.name + " " + x.d.course,
+  const rank = (value: string) =>
+    value === "教材" ? 0 : value === "课件" ? 1 : value === "补充资料" ? 2 : 3;
+  return visible
+    .filter((x) => {
+      const sourceRole = role(x.d, state);
+      if (["lesson", "vtt", "srt"].includes(x.d.ext)) {
+        return sourceRole === "课堂回放" && usableReplayTitle(x);
+      }
+      if (!["教材", "课件", "补充资料"].includes(sourceRole)) return false;
+      if (!["pdf", "pptx", "docx", "md", "txt"].includes(x.d.ext)) return false;
+      if (
+        /精选自测|自动自测|自动转写|逐字稿|字幕|知识图谱|知识关系图|考情线索|导学单|guidance|实验(?:报告|指导|说明|[一二三四五六七八九十\d])|实验报告|调试记录|答案解析|习题解答|参考答案|源代码|源码|课程设计/i.test(
+          x.d.name + " " + x.d.course,
+        )
       )
-    )
-      return false;
-    if (x.d.course === "实验") return false;
-    if (/lec\s*1[^\d]|开学篇|预备知识|导论/i.test(x.d.name)) return false;
-    return true;
-  });
+        return false;
+      if (x.d.course === "实验") return false;
+      if (/lec\s*1[^\d]|开学篇|预备知识|导论/i.test(x.d.name)) return false;
+      return true;
+    })
+    .sort((a, b) => rank(role(a.d, state)) - rank(role(b.d, state)));
 }
 
 function questionLikeTitle(value: string) {
@@ -555,7 +578,9 @@ export function buildKnowledgeGraph(
         summary: extractedSummary,
         summaryOrigin: extractedSummary.startsWith("暂无可靠")
           ? undefined
-          : "source-definition",
+          : ["lesson", "vtt", "srt"].includes(item.d.ext)
+            ? "replay"
+            : "source-definition",
         refs: [item.key],
         keywords: [
           ...new Set([

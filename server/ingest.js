@@ -1,3 +1,4 @@
+import { mediaName } from "./course.js";
 import { align } from "./align.js";
 // Process course media from configured inboxes. No browser session data or remote URLs.
 import fs from "node:fs";
@@ -18,7 +19,16 @@ const ffmpeg = path.resolve(
 const decode = path.resolve(".local/media");
 const jobs = new Map(),
   seen = new Map();
-export function courseFor(name) {
+export function courseFor(name, workspace) {
+  if (
+    workspace &&
+    name.startsWith(mediaName(workspace)) &&
+    /^20\d\d-\d\d-\d\d(?:第\d+(?:[-–]\d+)?节)?(?: \(\d+\))?\.[^.]+$/.test(
+      name.slice(mediaName(workspace).length),
+    ) &&
+    formats.test(name)
+  )
+    return workspace;
   const m = name.match(
     /^(机器学习|计算机数学基础(?:I|Ⅰ|1)?|数学分析)(?:[ _-]*)(20\d\d-\d\d-\d\d)(?:第\d+[-–]\d+节)?(?: \(\d+\))?\.(?:mp4|m4a|mp3|wav|mov|aac|m4v|ts|vtt|srt)$/i,
   );
@@ -111,7 +121,7 @@ async function mediaCues(file, output, job) {
     throw Error("音频读取不完整，未发布");
   return { cues, total };
 }
-// Only frames that remain readable for ~2 min and have distinct text survive.
+// Only frames that remain readable for at least 20 seconds and have distinct text survive.
 export async function stableSlides(file, dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const proc = spawn(decode, [file, "stable"], {
@@ -124,7 +134,7 @@ export async function stableSlides(file, dir) {
     for await (const line of createInterface({ input: proc.stdout })) {
       const row = JSON.parse(line);
       if (row.error) throw Error(row.error);
-      if (!row.jpg || !row.text || slides.length >= 50) continue;
+      if (!row.jpg || !row.text || slides.length >= 120) continue;
       const t = row.text.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, "");
       const grams = new Set(
         Array.from(t.slice(2), (_, i) => t.slice(i, i + 3)),
@@ -167,6 +177,9 @@ export async function importOne(
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const hash = createHash("sha256");
   for await (const b of fs.createReadStream(file)) hash.update(b);
+  const sidecar =
+    compact && file.endsWith(".mp4") && fs.existsSync(file + ".captions");
+  if (sidecar) hash.update(fs.readFileSync(file + ".captions"));
   const digest = hash.digest("hex");
   const base =
     "replay-" +
@@ -183,8 +196,11 @@ export async function importOne(
   const subtitle = ["srt", "vtt"].includes(ext);
   const title = path.parse(file).name;
   let cues, total;
-  if (subtitle) {
-    const pages = await parse(await fs.promises.readFile(file), ext);
+  if (subtitle || sidecar) {
+    const pages = await parse(
+      await fs.promises.readFile(sidecar ? file + ".captions" : file),
+      sidecar ? "vtt" : ext,
+    );
     cues = pages.map((p) => ({
       text: p.text,
       time: readTime(p.stamp),
@@ -239,7 +255,7 @@ export async function importOne(
   let room;
   if (compact)
     try {
-      const key = title.match(/20\d\d-.*节$/)?.[0];
+      const key = title.match(/20\d\d-\d\d-\d\d第\d+(?:-\d+)?节$/)?.[0];
       room = JSON.parse(
         fs.readFileSync(
           path.join(home, "semester", id, "schedule.json"),
@@ -292,7 +308,7 @@ export function watchInboxes(home, spaces, index, stateFor) {
           if (
             !formats.test(name) ||
             name.startsWith(".") ||
-            (dir !== root && courseFor(name) !== s.name)
+            (dir !== root && courseFor(name, s.name) !== s.name)
           )
             continue;
           const file = path.join(dir, name);
@@ -370,7 +386,8 @@ export function watchInboxes(home, spaces, index, stateFor) {
                     "utf8",
                   ),
                 );
-                const entry = manifest.items[info.title.slice(s.name.length)];
+                const entry =
+                  manifest.items[info.title.slice(mediaName(s.name).length)];
                 if (
                   entry?.status !== "已保存" ||
                   (!name.endsWith(".vtt") && entry.total !== st.size)
@@ -382,8 +399,11 @@ export function watchInboxes(home, spaces, index, stateFor) {
                   now.size === st.size &&
                   now.mtimeMs === st.mtimeMs &&
                   name === info.title + path.extname(file)
-                )
+                ) {
                   fs.unlinkSync(file);
+                  if (name.endsWith(".mp4"))
+                    fs.rmSync(file + ".captions", { force: true });
+                }
               }
               job.status = "已入库";
               job.progress = 100;
@@ -413,12 +433,12 @@ export function previewDir(home, id) {
   return path.join(home, "previews", id);
 }
 export async function previewPartial(home, s, key, docs, state) {
-  if (!/^20\d\d-\d\d-\d\d第\d{1,2}-\d{1,2}节$/.test(key))
+  if (!/^20\d\d-\d\d-\d\d第\d{1,2}(?:-\d{1,2})?节$/.test(key))
     throw Error("课次格式无效");
   const root = previewDir(home, s.id);
   const file = path.join(home, "semester", s.id, key + ".part");
   const preview = path.join(root, key + ".json");
-  const title = s.name + key;
+  const title = mediaName(s.name) + key;
   if (
     fs.existsSync(preview) ||
     fs.existsSync(path.join(home, "subtitles", s.id, title + ".vtt"))

@@ -45,7 +45,7 @@ async function request(path, body) {
 const string = { type: "string" };
 const course = {
   type: "string",
-  description: "工作区名，如 数学分析、机器学习、OS",
+  description: "课程工作区名称或 ID",
 };
 const day = { type: "string", pattern: "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$" };
 const spec = (
@@ -68,7 +68,7 @@ const tools = [
   spec("timetable", "读取已登录且可见的同济课程课表", { course }),
   spec(
     "sync",
-    "对已连接的同济课程，按指定日期区间整理回放和字幕。重试未完成的课次，跳过已保存项。",
+    "对已连接的同济课程，按指定日期区间整理回放字幕和课件截图。重试未完成的课次，跳过已保存项。",
     { course, from: day, to: day },
   ),
   spec("pause", "暂停该课程的回放同步，保留分片", { course }),
