@@ -7,6 +7,21 @@ chrome.action.onClicked.addListener(async (tab) => {
     return;
   }
   try {
+    if (
+      new URL(tab.url).pathname === "/" &&
+      new URL(tab.url).origin === campus
+    ) {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+          globalThis.sosOpenPicker = true;
+        },
+      });
+      return await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["picker.js"],
+      });
+    }
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       files: ["extract.js", "semester.js"],
@@ -33,13 +48,22 @@ async function bridge(body) {
 }
 // Resolve only the course link produced by this exact catalogue selection.
 // Open a background tab so a long queue never grabs focus from studying.
-async function courseLink(key) {
-  const card = Array.from(document.querySelectorAll(".catalogue-item")).find(
-    (el) =>
-      el.innerText.replace(/\s/g, "").includes(key) &&
-      !el.innerText.includes("无回放"),
-  );
+async function courseLink(key, selection) {
+  const card = selection
+    ? document.querySelectorAll(".course_table_list .status_video_complete")[
+        selection.index
+      ]
+    : Array.from(document.querySelectorAll(".catalogue-item")).find(
+        (el) =>
+          el.innerText.replace(/\s/g, "").includes(key) &&
+          !el.innerText.includes("无回放"),
+      );
   if (!card) return "missing";
+  if (
+    selection &&
+    card.querySelector(".course_name")?.innerText.trim() !== selection.course
+  )
+    return "missing";
   const anchor = card.querySelector("a[href]");
   if (anchor?.pathname === "/livingroom") return anchor.href;
   let target = "";
@@ -105,9 +129,63 @@ async function useRoom(tabId, { course, workspace, source, key }, temporary) {
   }
   throw Error("未能打开匹配的课次");
 }
+async function pickCourse({ course, index }, t) {
+  const portal = new URL(t.url);
+  if (
+    portal.origin !== campus ||
+    portal.pathname !== "/" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    !course.trim()
+  )
+    throw Error("请在同济课表中选择课程");
+  const [link] = await chrome.scripting.executeScript({
+    target: { tabId: t.id },
+    world: "MAIN",
+    func: courseLink,
+    args: [null, { course, index }],
+  });
+  if (!link?.result || link.result === "missing")
+    throw Error("未找到该课次，请在课表打开回放后点扩展同步。");
+  const u = new URL(link.result);
+  const source = courseSource(u.href);
+  if (u.username || u.password) throw Error("课次链接无效");
+  const child = await chrome.tabs.create({ windowId: t.windowId, url: u.href });
+  await chrome.tabs.update(child.id, { muted: true });
+  // A timetable card determines the intended class. Check the actual player
+  // title and course number again before asking the local app to sync.
+  for (let i = 0; i < 60; i++) {
+    const tab = await chrome.tabs.get(child.id);
+    const title = tab.title?.replace(/\s/g, "") || "";
+    const name = course.replace(/\s/g, "");
+    if (
+      tab.url?.startsWith(campus + "/livingroom") &&
+      /^.+20\d\d-\d\d-\d\d第\d{1,2}(?:-\d{1,2})?节$/.test(title)
+    ) {
+      if (
+        courseSource(tab.url) !== source ||
+        title.replace(/20\d\d-\d\d-\d\d第\d{1,2}(?:-\d{1,2})?节$/, "") !== name
+      )
+        throw Error("打开的回放与所选课程不符，未启动同步");
+      const target = { tabId: child.id };
+      await chrome.scripting.executeScript({
+        target,
+        func: (name, url) => {
+          globalThis.sosSelectedCourse = { name, url };
+        },
+        args: [name, tab.url],
+      });
+      await chrome.scripting.executeScript({ target, files: ["semester.js"] });
+      return { ok: true };
+    }
+    await sleep(400);
+  }
+  throw Error("请在登录后的回放页点扩展同步。");
+}
 async function dispatch(m, t) {
   if (!t?.url || !m.course || typeof m.course !== "string")
     throw Error("请在本课程播放器中连接");
+  if (m.action === "pickCourse") return pickCourse(m, t);
   m.source = courseSource(t.url);
   const title = t.title?.replace(/\s/g, "") || "";
   const name = m.course.replace(/\s/g, "");
@@ -245,7 +323,10 @@ async function downloadLesson(course, workspace, key, temporary) {
         t.mode = mode;
       }
     }
-    if (!video) {
+    const features = video ? await send({ action: "capabilities" }) : null;
+    if (video && !captions && features?.transcribe === false)
+      throw Error("平台无完整字幕，需安装本地转写和媒体组件");
+    if (!video || features?.media === false) {
       if (!captions) throw Error("没有可用字幕或同源普通 MP4");
       await send({ action: "subtitles", text: captions });
       return { ok: true };

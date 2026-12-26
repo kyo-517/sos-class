@@ -57,6 +57,7 @@ import {
 import { Today, ImportBox, courseName } from "./Today";
 import { excerpt } from "./retrieve";
 import { Studio, STUDIO, type StudioTarget } from "./Studio";
+import { classroomDoc } from "./classroom";
 import { Reader, MapView } from "./Study";
 import { Review } from "./Review";
 import Capture from "./Capture";
@@ -216,6 +217,7 @@ function useApp() {
     go(STUDIO);
   }
   const space = config.spaces.find((x) => x.id === id);
+  const hasClassroom = !!space?.studio || docs.some(d => d.ext === "lesson" && d.track);
   const courses = [...new Set(docs.map((d) => d.course))];
   const curated = new Set(
     Object.keys(state.marks)
@@ -437,7 +439,7 @@ function useApp() {
     }));
   }
   function jump(x: Item, time?: number) {
-    if (x.d.track && space?.studio && time != null) {
+    if (x.d.track && hasClassroom && time != null) {
       select(x.key);
       return studio({
         tab: "原声",
@@ -506,7 +508,7 @@ function useApp() {
         if (disposed) return;
         if (r.docs) {
           if (!version) setState((s) => restoreQuiz(s, () => items(r.docs, s)));
-          setDocs(r.docs);
+          setDocs(r.docs.map(classroomDoc));
           setErrors(r.errors);
           version = r.version;
         }
@@ -526,6 +528,21 @@ function useApp() {
       clearTimeout(timer);
     };
   }, [id, refresh]);
+  // The extension can create a course while the school website is in front.
+  useEffect(() => {
+    if (view !== 5) return;
+    let active = true;
+    const refreshSpaces = () => {
+      api("spaces").then((cfg) => {
+        if (active) setConfig(cfg);
+      }).catch(() => {});
+    };
+    window.addEventListener("focus", refreshSpaces);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshSpaces);
+    };
+  }, [view, id]);
   useEffect(() => {
     if (!modal) return;
     const dialog = document.querySelector<HTMLElement>(".dialog");
@@ -580,6 +597,7 @@ function useApp() {
     studio,
     studioTarget,
     studioPoint,
+    hasClassroom,
     cueTime,
     seek,
     playhead,
@@ -669,7 +687,7 @@ function App() {
               </button>
             );
           })}
-          {a.space?.studio && (
+          {a.hasClassroom && (
             <button
               className={a.view === STUDIO ? "active" : ""}
               onClick={() => a.studio()}
@@ -1314,7 +1332,7 @@ function Library() {
   );
 }
 function SearchView() {
-  const { id, all, jump, space, studio, ask, state, go, setModal } = useStudy(),
+  const { id, all, jump, hasClassroom, studio, ask, state, go, setModal } = useStudy(),
     [q, set] = useState("");
   const deferred = React.useDeferredValue(q.trim());
   const [reply, receive] = useState<
@@ -1393,7 +1411,7 @@ function SearchView() {
           问助手「{q.trim()}」
         </button>
       )}
-      {space?.studio && q.trim() && (
+      {hasClassroom && q.trim() && (
         <button
           className="tag"
           onClick={() => studio({ tab: "原声", query: q.trim() })}

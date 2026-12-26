@@ -639,6 +639,28 @@ export default function Capture() {
     .filter((x) => x.text.toLowerCase().includes(query.toLowerCase()));
   return (
     <div className="replay">
+      <section className="panel courseImport">
+        <div>
+          <h2>按课程导入回放</h2>
+          <p>
+            登录同济回放网站，按课名选择「同步本学期」。
+            {a.config.batch
+              ? "原声、滚动字幕和课件截图会自动加入对应的课程知识库。"
+              : "可用的平台字幕会加入课程知识库。自动转写和画面提取需要本机媒体与语音组件。"}
+          </p>
+          <small>
+            没看到选课面板？在 Chrome 点 SOS Class 扩展。找不到课程时可切换课表周次。
+          </small>
+        </div>
+        <a
+          className="btn primary"
+          target="_blank"
+          rel="noreferrer"
+          href={portal + "?sos_import=1"}
+        >
+          选择课程导入 <ExternalLink size={16} />
+        </a>
+      </section>
       <section className="panel sourceBox">
         <div className="row between wrap">
           <h2>同济课程回放</h2>
@@ -650,7 +672,7 @@ export default function Capture() {
           <a className="btn" target="_blank" rel="noreferrer" href={portal}>
             学校回放平台 <ExternalLink size={15} />
           </a>
-          {!math && a.config.osCourse && (
+          {a.space?.studio && a.config.osCourse && (
             <a
               className="btn"
               target="_blank"

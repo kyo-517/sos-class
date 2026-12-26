@@ -1,6 +1,6 @@
-// The server only reads PDF text and bookmarks. PDF.js probes an optional
+// This path reads PDF text and bookmarks. PDF.js probes an optional
 // native canvas renderer while it is imported and prints warnings to stderr
-// when that renderer is absent. Portable builds omit it on purpose, so ignore
+// when that renderer is absent. The native macOS version omits it, so ignore
 // those three load/polyfill messages while importing and preserve all other
 // warnings from PDF.js or the application.
 const optionalRenderer = [

@@ -23,7 +23,7 @@ export function fitWindow(rect: Screen, w: number, h: number): Screen {
 
 export function studioTimeline(
   slides: Frame[],
-  pdf: Doc | undefined,
+  pdf: Pick<Doc, "pages"> | undefined,
   sections: [number, number, string, string[], number | null, string][],
 ) {
   const valid = (page: number | null): page is number =>

@@ -6,6 +6,8 @@
     location.pathname !== "/livingroom"
   )
     return;
+  const selection = globalThis.sosSelectedCourse;
+  delete globalThis.sosSelectedCourse;
   const title = document.title.replace(/\s/g, "");
   const course = document.title
     .trim()
@@ -27,6 +29,7 @@
   shadow.innerHTML =
     '<section style="background:white;color:#24324b;padding:14px 18px;border:1px solid #caddff;border-radius:14px;box-shadow:0 6px 22px #19244f33;font:14px/1.7 system-ui"><b>SOS Class · 学期同步</b><p style="margin:6px 0"></p><input aria-label="目标工作区" placeholder="工作区名称或 ID（默认同名）" style="width:95%;margin-bottom:8px;padding:5px"><button style="border:0;padding:8px 12px;border-radius:9px;color:white;background:#375dc9;cursor:pointer">连接本课程</button></section>';
   const button = shadow.querySelector("button"),
+    sync = button.cloneNode(false),
     say = (s) => (shadow.querySelector("p").textContent = s);
   const workspace = shadow.querySelector("input");
   if (!course) {
@@ -34,13 +37,27 @@
     button.disabled = true;
     return;
   }
-  say(course + " · 默认连接同名工作区，请保留此页。");
+  sync.textContent = "一键同步本学期";
+  button.before(sync);
+  button.style.cssText += ";margin-left:8px;background:#eef2ff;color:#375dc9";
+  const progress = document.createElement("a");
+  progress.target = "_blank";
+  progress.rel = "noreferrer";
+  progress.style = "margin-left:10px;color:#375dc9";
+  progress.textContent = "查看同步进度";
+  progress.hidden = true;
+  button.after(progress);
+  say(
+    course +
+      " · 一键同步会创建或复用同名工作区。仅选几节请先连接，再到本机选择日期。同步期间请保留此页。",
+  );
   const wait = (t) => new Promise((r) => setTimeout(r, t));
+  let target;
   const send = async (o) => {
     const res = await chrome.runtime.sendMessage({
       ...o,
       course,
-      workspace: workspace.value.trim(),
+      workspace: target || workspace.value.trim(),
     });
     if (res?.error || !res) throw Error(res?.error || "扩展连接中断");
     return res;
@@ -90,22 +107,46 @@
     }
     return { found, entries: [...entries.values()] };
   }
-  let running = false;
+  let running = false,
+    generation = 0;
   box.addEventListener("sos-close", () => (running = false));
-  button.onclick = async () => {
+  // A passive connection must never create a workspace or start a new term.
+  sync.onclick = (event) => {
+    if (event.isTrusted && !running) start(true);
+  };
+  button.onclick = () => {
     if (running) {
       workspace.disabled = false;
       running = false;
+      sync.hidden = false;
+      progress.hidden = true;
       button.textContent = "连接本课程";
       say("停止领取新任务");
       return;
     }
+    start(false);
+  };
+  async function start(fullTerm) {
+    target = undefined;
+    sync.hidden = true;
     workspace.disabled = true;
+    const current = ++generation;
+    const active = () => running && current === generation;
     running = true;
     button.textContent = "停止领取";
     try {
-      while (running) {
+      if (fullTerm) {
+        say("正在连接工作区…");
+        const { id } = await send({ action: "syncTerm" });
+        if (!active()) return;
+        if (!/^[a-z0-9-]+$/.test(id || "")) throw Error("请更新本机 SOS Class");
+        target = id;
+        progress.href = "http://127.0.0.1:4317/?space=" + id + "#replay";
+        progress.hidden = false;
+      }
+      while (active()) {
         let task = await send({ action: "heartbeat" });
+        if (!active()) return;
         if (!task.enabled) {
           say(course + " · 已连接，等待本机同步任务");
           await wait(10000);
@@ -113,13 +154,19 @@
         }
         if (task.scan) {
           say("核对课程目录…");
+          // A newly opened player can set the title before its catalogue loads.
+          for (let n = 0; active() && !cards().length && n < 50; n++)
+            await wait(300);
+          if (!active()) return;
           const { entries } = await walk();
+          if (!active()) return;
           if (!entries.length) throw Error("未找到课程目录，请刷新课程页");
           task = await send({ action: "catalog", entries });
         }
+        if (!active()) return;
         const key = task.next;
         if (!key) {
-          say(course + " · 本轮已结束，详情见本机同步记录");
+          say(course + " · 目录已核对，传输和转写进度请看本机。请保留此页。");
           await wait(10000);
           continue;
         }
@@ -133,20 +180,30 @@
             await send({ action: "savedRoom", key, target: task.nextRoom });
           } else {
             const { found } = await walk(key);
+            if (!active()) return;
             if (!found || found.missing) throw Error("当前目录找不到这一节");
             await send({ action: "lesson", key });
           }
         } catch (e) {
+          if (!active()) return;
           await send({ action: "fail", key, message: e.message });
           say(key + " · " + e.message);
           await wait(3000);
         }
       }
     } catch (e) {
+      if (!active()) return;
       say("已暂停 · " + e.message);
       workspace.disabled = false;
       running = false;
+      sync.hidden = false;
+      progress.hidden = true;
       button.textContent = "重新连接";
     }
-  };
+  }
+  if (
+    selection?.url === location.href &&
+    selection.name === course.replace(/\s/g, "")
+  )
+    void start(true);
 })();

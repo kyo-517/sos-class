@@ -109,16 +109,16 @@
 .replayReader [role="alert"] {
   color: #9a3740;
 }
-.replayReader + .reader .sheet .original,
-.replayReader + .reader .sheet canvas {
+.replayReader ~ .sheetViewport .sheet .original,
+.replayReader ~ .sheetViewport .sheet canvas {
   display: block;
   width: 100%;
   height: auto;
 }
-.replayReader + .reader article.lessonPage {
+.replayReader ~ .sheetViewport article.lessonPage {
   padding: 4%;
 }
-.replayReader + .reader article.lessonPage p {
+.replayReader ~ .sheetViewport article.lessonPage p {
   color: #344768;
   font-size: 16px;
   line-height: 1.85;
@@ -131,7 +131,59 @@
     width: 100%;
     justify-content: flex-end;
   }
-  .readerHead:has(+ .replayReader) {
+  .readerHead:has(+ .reader > .replayReader) {
     flex-wrap: wrap;
+  }
+}
+main:has(.replayCaptions) {
+  container: replay / inline-size;
+}
+.reader:has(> .replayCaptions) .replayReader audio {
+  height: 36px;
+}
+.replayCaptions {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  height: clamp(190px, 28dvh, 260px);
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: white;
+  border: 1px solid #dce4f4;
+  border-radius: 14px;
+}
+@container replay (width < 900px) {
+  .replayCaptions .studioCaptionList button {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 9px;
+  }
+}
+@container replay (740px <= width < 900px) {
+  .readerToolbar .readerPagePicker {
+    flex: 1;
+    width: 120px;
+  }
+}
+@container replay (width >= 900px) {
+  .reader:has(> .replayCaptions) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 31%;
+    gap: 0 16px;
+  }
+  .reader > .replayCaptions {
+    grid-area: 1 / 2 / 4 / 3;
+    contain: size;
+    min-height: 310px;
+    height: auto;
+    margin: 0;
+    padding: 14px;
+  }
+  .reader > .studyPanel,
+  .reader > .pageNotes {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 }

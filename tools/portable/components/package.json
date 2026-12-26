@@ -1,0 +1,13 @@
+{
+  "name": "sos-class-portable-components",
+  "private": true,
+  "version": "0.6.0",
+  "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "jpeg-js": "0.4.4",
+    "onnxruntime-web": "1.22.0",
+    "tesseract.js": "6.0.1"
+  }
+}

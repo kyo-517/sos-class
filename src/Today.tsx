@@ -139,7 +139,7 @@ export function Today() {
       </div>
     );
   const resume = recent === item;
-  const play = resume && last && a.space?.studio && item.d.track === last.track;
+  const play = resume && last && a.hasClassroom && item.d.track === last.track;
   const isTask = !resume && next?.key === item.key && !sourceChanged;
   const go = () =>
     play
@@ -424,7 +424,7 @@ export function Today() {
             action(Layers, "闪卡自测 · " + a.today.length + " 张", "", () =>
               a.go(2),
             )}
-          {a.space?.studio ? (
+          {a.hasClassroom ? (
             <div className="classHistory">
               {action(
                 Headphones,
@@ -433,7 +433,7 @@ export function Today() {
                   : "课堂复习库",
                 last
                   ? lessons.find((l) => l.track === last.track)?.name || ""
-                  : lessons.length + " 份录音 · 逐讲笔记与自测",
+                  : lessons.filter(l => l.track).length + " 份录音 · 同步字幕与课件",
                 () =>
                   last
                     ? a.studio({

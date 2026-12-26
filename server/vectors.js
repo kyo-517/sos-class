@@ -8,7 +8,9 @@ import { role } from "../src/exam.ts";
 import { readTime } from "../src/replay.ts";
 const python = ".local/vector-env/bin/python";
 export const enabled = [
-  python,
+  fs.existsSync(python)
+    ? python
+    : "node_modules/onnxruntime-web/dist/ort.node.min.mjs",
   ".local/bge/tokenizer.json",
   ".local/bge/model_quantized.onnx",
 ].every((x) => fs.existsSync(x));
@@ -17,10 +19,14 @@ const pending = [];
 function encode(texts) {
   return new Promise((resolve, reject) => {
     if (!proc) {
-      const child = (proc = spawn(python, ["server/embed.py"], {
-        stdio: ["pipe", "pipe", "inherit"],
-        env: { ...process.env, TOKENIZERS_PARALLELISM: "false" },
-      }));
+      const child = (proc = spawn(
+        fs.existsSync(python) ? python : process.execPath,
+        [fs.existsSync(python) ? "server/embed.py" : "server/embed.js"],
+        {
+          stdio: ["pipe", "pipe", "inherit"],
+          env: { ...process.env, TOKENIZERS_PARALLELISM: "false" },
+        },
+      ));
       const stop = () => {
         if (proc !== child) return;
         proc = null;

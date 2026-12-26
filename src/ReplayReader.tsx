@@ -1,10 +1,91 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { ExternalLink, Film, ListVideo } from "lucide-react";
-import type { Item } from "./core";
+import { api, type Item } from "./core";
 import { useStudy } from "./main";
 import { readTime, replayLink } from "./replay";
-import { atTime, lessonVisuals, visualAt } from "./replayTimeline";
+import {
+  atTime,
+  captionLines,
+  lessonVisuals,
+  visualAt,
+} from "./replayTimeline";
+import { StudioTranscript } from "./StudioTranscript";
 import "./replayReader.css";
+
+type Lines = ReturnType<typeof captionLines>;
+
+function useCaptionLines(space: string, base?: string) {
+  const [loaded, setLoaded] = useState<{ url: string; rows: Lines }>();
+  const url =
+    base && "lesson?space=" + space + "&base=" + encodeURIComponent(base);
+  useEffect(() => {
+    if (!url) return;
+    let active = true;
+    api(url)
+      .then(({ details }) => {
+        if (active && Array.isArray(details?.cues))
+          setLoaded({ url, rows: captionLines(details.cues) });
+      })
+      .catch(() => {
+        // Older or incomplete archives still have the chapter transcript.
+      });
+    return () => {
+      active = false;
+    };
+  }, [url]);
+  return loaded?.url === url ? loaded?.rows : undefined;
+}
+
+// Follow the media independently of slide changes, even while annotating.
+function ReplayCaptions({
+  media,
+  src,
+  rows,
+  play,
+}: {
+  media: RefObject<HTMLMediaElement | null>;
+  src: string;
+  rows: Lines;
+  play: (ms: number) => void;
+}) {
+  const [index, setIndex] = useState(-1);
+  const [speaking, setSpeaking] = useState(false);
+  useLayoutEffect(() => {
+    const el = media.current;
+    if (!el) return;
+    const sync = () => {
+      const ms = Math.round(el.currentTime * 1000);
+      const line = atTime(rows, ms);
+      setIndex(line?.index ?? -1);
+      // Bridge short pauses without keeping a sentence lit through a break.
+      setSpeaking(line?.end == null || ms < line.end + 1000);
+    };
+    sync();
+    el.addEventListener("timeupdate", sync);
+    el.addEventListener("seeking", sync);
+    return () => {
+      el.removeEventListener("timeupdate", sync);
+      el.removeEventListener("seeking", sync);
+    };
+  }, [media, src, rows]);
+  return (
+    <section className="replayCaptions" aria-label="课堂字幕">
+      <StudioTranscript
+        rows={rows}
+        index={index}
+        speaking={speaking}
+        play={play}
+      />
+    </section>
+  );
+}
 
 export function useReplayReader(x: Item | undefined, drawing: boolean) {
   const a = useStudy();
@@ -26,6 +107,10 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
         encodeURIComponent(d.studioAudio)
       : "";
   const src = local?.url || recording;
+  const rows = useCaptionLines(
+    a.id,
+    lesson && src && d.subtitled ? d.base : undefined,
+  );
   const video = !!local || ["mp4", "mov", "m4v"].includes(d?.mediaExt || "");
   const timeline = useMemo(
     () => (lesson ? lessonVisuals(d, a.docs, a.all) : undefined),
@@ -95,6 +180,21 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
   const source = anchor?.page;
   const Player = video ? "video" : "audio";
   const room = replayLink(d.room, displayTime);
+  const captions = rows?.length ? (
+    <ReplayCaptions
+      key={d.id}
+      media={media}
+      src={src}
+      rows={rows}
+      play={(ms) => {
+        const el = media.current;
+        if (!el) return;
+        requested.current = ms;
+        el.currentTime = ms / 1000;
+        if (el.paused) el.play().catch(() => fail("请点击播放器继续播放。"));
+      }}
+    />
+  ) : null;
   const controls = (
     <section className="replayReader" aria-label="课堂回放">
       {src && (
@@ -130,6 +230,25 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
         />
       )}
       <div className="replayControls">
+        {d.track && (
+          <button
+            className="replayPage"
+            onClick={() =>
+              a.studio({
+                track: d.track,
+                tab: "原声",
+                time: live.current,
+                resume: {
+                  browse: { source: "frames" },
+                  filter: d.track!,
+                  playing: media.current?.paused === false,
+                },
+              })
+            }
+          >
+            课堂复习库
+          </button>
+        )}
         {src && (
           <label className="replayFollow">
             <input
@@ -237,6 +356,7 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
   );
   return {
     controls,
+    captions,
     turn,
     image,
     source,

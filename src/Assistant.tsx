@@ -384,7 +384,11 @@ export function Assistant() {
   const preparedKnowledge = useRef("");
   useEffect(() => {
     if (a.loading || knowledgeRev === "empty") return;
-    const mode = localStorage.getItem("agent-build-" + a.id);
+    const mode =
+      localStorage.getItem("agent-build-" + a.id) ??
+      (a.docs.some((d) => d.compact && d.subtitled && !d.preview)
+        ? "local"
+        : null);
     if (!["local", "ai"].includes(mode || "")) return;
     if (a.state.agent?.knowledge?.revision === knowledgeRev) return;
     const key = [a.id, knowledgeRev, mode].join(":");

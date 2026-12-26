@@ -24,6 +24,20 @@ export function localDate(d = new Date()) {
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
 }
+export function semesterRange(now = new Date()) {
+  const today = new Date(now),
+    month = today.getMonth(),
+    year = today.getFullYear();
+  const from =
+    month >= 8
+      ? year + "-09-01"
+      : month === 0
+        ? year - 1 + "-09-01"
+        : year + "-02-01";
+  if (today.getHours() < 18) today.setDate(today.getDate() - 1);
+  const to = localDate(today);
+  return { from: from > to ? to : from, to };
+}
 export function dateFor(day: string) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
   const m = day.match(/^(\d+)月(\d+) 周(.)$/);

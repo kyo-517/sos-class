@@ -276,8 +276,8 @@ export function Reader() {
           </button>
         )}
       </div>
-      {replay.controls}
       <div className="reader">
+        {replay.controls}
         <div
           className="panel toolbar readerToolbar row"
           aria-label="阅读工具"
@@ -508,18 +508,19 @@ export function Reader() {
             )}
           </div>
         </div>
-        {d.ext === "lesson" &&
-          (replay.image || replay.source) &&
-          x.transcript && (
-            <details
-              className="panel transcript"
-              key={"transcript-" + x.key}
-              open={!replay.image}
-            >
-              <summary>课堂文字稿 · 自动转写</summary>
-              <p>{x.transcript}</p>
-            </details>
-          )}
+        {replay.captions ||
+          (d.ext === "lesson" &&
+            (replay.image || replay.source) &&
+            x.transcript && (
+              <details
+                className="panel transcript"
+                key={"transcript-" + x.key}
+                open={!replay.image}
+              >
+                <summary>课堂文字稿 · 自动转写</summary>
+                <p>{x.transcript}</p>
+              </details>
+            ))}
         <section id="page-study-card" className="panel prose studyPanel">
           <div className="row between studyPanelHead">
             <div>

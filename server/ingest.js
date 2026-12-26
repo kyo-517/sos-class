@@ -12,11 +12,12 @@ import { readTime, stamp } from "../src/replay.ts";
 import { role, isScope } from "../src/exam.ts";
 import { parse } from "./agent.js";
 import { transcribe, available } from "./speech.js";
+import { ffmpeg, hasMedia, mediaReader } from "./media-tools.js";
 const formats = /\.(mp4|m4a|mp3|wav|mov|aac|m4v|ts|vtt|srt)$/i;
-const ffmpeg = path.resolve(
-  "node_modules/@ffmpeg-installer/darwin-arm64/ffmpeg",
-);
-const decode = path.resolve(".local/media");
+export function replayCapabilities() {
+  const media = fs.existsSync(ffmpeg) && hasMedia;
+  return { media, transcribe: media && available };
+}
 const jobs = new Map(),
   seen = new Map();
 export function courseFor(name, workspace) {
@@ -53,10 +54,11 @@ export function jobStatus(home, id) {
     })),
   };
 }
-async function mediaCues(file, output, job) {
-  if (!available || !fs.existsSync(decode) || !fs.existsSync(ffmpeg))
-    throw Error("请检查本地语音识别与媒体组件");
-  if (!fs.existsSync(output)) {
+// Both platform captions and local transcription need a seekable recording.
+// Publish it atomically, before the staging video is eligible for cleanup.
+async function extractAudio(file, output) {
+  if (!fs.statSync(output, { throwIfNoEntry: false })?.size) {
+    if (!fs.existsSync(ffmpeg)) throw Error("请检查本地音频提取组件");
     const child = spawn(
       ffmpeg,
       [
@@ -86,12 +88,19 @@ async function mediaCues(file, output, job) {
       { stdio: "ignore" },
     );
     const [code] = await once(child, "close");
-    if (code !== 0) throw Error("音轨无法解码，请核对完整性");
+    if (
+      code !== 0 ||
+      !fs.statSync(output + ".tmp.m4a", { throwIfNoEntry: false })?.size
+    )
+      throw Error("音轨无法解码，请核对完整性");
+    fs.chmodSync(output + ".tmp.m4a", 0o600);
     fs.renameSync(output + ".tmp.m4a", output);
   }
-  const reader = spawn(decode, [output, "audio"], {
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+}
+async function mediaCues(output, job) {
+  if (!available || !hasMedia)
+    throw Error("请检查本地语音识别与媒体组件");
+  const reader = mediaReader(output, "audio");
   const exit = once(reader, "close").catch(() => [-1]);
   const cues = [];
   let total = 0,
@@ -124,9 +133,7 @@ async function mediaCues(file, output, job) {
 // Only frames that remain readable for at least 20 seconds and have distinct text survive.
 export async function stableSlides(file, dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const proc = spawn(decode, [file, "stable"], {
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  const proc = mediaReader(file, "stable");
   const done = once(proc, "close").catch(() => [-1]);
   const slides = [];
   const seen = [];
@@ -175,6 +182,38 @@ export async function importOne(
 ) {
   const dir = path.join(home, "replays", id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const title = path.parse(file).name;
+  const key = title.match(/20\d\d-\d\d-\d\d第\d+(?:-\d+)?节$/)?.[0];
+  let entry;
+  if (compact && key) {
+    const schedule = path.join(home, "semester", id, "schedule.json");
+    if (fs.existsSync(schedule))
+      entry = JSON.parse(fs.readFileSync(schedule, "utf8")).items[key];
+  }
+  // Preserve the old chapter boundaries, links and notes even if the
+  // platform has revised its captions since the initial sync.
+  if (entry?.restoreBase && file.endsWith(".mp4")) {
+    const base = entry.restoreBase;
+    if (!/^replay-[a-f0-9]{20}-\d{13}$/.test(base))
+      throw Error("原课次编号无效");
+    const dest = path.join(dir, base + ".lesson.json");
+    const prior = JSON.parse(fs.readFileSync(dest, "utf8"));
+    if (
+      !prior.compact ||
+      prior.title !== title ||
+      (prior.room && prior.room !== entry.room) ||
+      fs.statSync(file).size !== entry.total
+    )
+      throw Error("原声与原课次不一致，保留缓存");
+    await extractAudio(file, path.join(dir, base + ".m4a"));
+    Object.assign(prior, {
+      recording: true,
+      mediaExt: "m4a",
+      room: entry.room || prior.room,
+    });
+    write(dest, prior);
+    return prior;
+  }
   const hash = createHash("sha256");
   for await (const b of fs.createReadStream(file)) hash.update(b);
   const sidecar =
@@ -187,14 +226,22 @@ export async function importOne(
     "-" +
     String((parseInt(digest.slice(0, 10), 16) % 9000000000000) + 1000000000000);
   const dest = path.join(dir, base + ".lesson.json");
+  const audio = path.join(dir, base + ".m4a");
+  const ext = path.extname(file).slice(1).toLowerCase();
+  const subtitle = ["srt", "vtt"].includes(ext);
   if (fs.existsSync(dest)) {
     const prior = JSON.parse(fs.readFileSync(dest, "utf8"));
+    if (prior.compact && !subtitle) {
+      await extractAudio(file, audio);
+      if (!prior.recording) {
+        Object.assign(prior, { recording: true, mediaExt: "m4a" });
+        write(dest, prior);
+      }
+    }
     if (prior.compact || !compact) return prior;
     throw Error("已有同内容的本地资料，保留原件");
   }
-  const ext = path.extname(file).slice(1).toLowerCase();
-  const subtitle = ["srt", "vtt"].includes(ext);
-  const title = path.parse(file).name;
+  if (!subtitle) await extractAudio(file, audio);
   let cues, total;
   if (subtitle || sidecar) {
     const pages = await parse(
@@ -207,12 +254,7 @@ export async function importOne(
       end: readTime(p.endStamp),
     }));
     total = cues.at(-1)?.end;
-  } else
-    ({ cues, total } = await mediaCues(
-      file,
-      path.join(dir, base + ".m4a"),
-      job,
-    ));
+  } else ({ cues, total } = await mediaCues(audio, job));
   if (!cues?.length || !total) throw Error("没有识别到可用讲解");
   const folder = path.join(home, "subtitles", id);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -252,29 +294,17 @@ export async function importOne(
   }
   if (!parts.length) throw Error("无法分章");
   align(parts, pool, slides);
-  let room;
-  if (compact)
-    try {
-      const key = title.match(/20\d\d-\d\d-\d\d第\d+(?:-\d+)?节$/)?.[0];
-      room = JSON.parse(
-        fs.readFileSync(
-          path.join(home, "semester", id, "schedule.json"),
-          "utf8",
-        ),
-      ).items[key].room;
-    } catch {}
   const info = {
     title,
     automatic: true,
     compact,
-    room,
-    recording: !subtitle && !compact,
+    room: entry?.room,
+    recording: !subtitle,
+    mediaExt: subtitle ? undefined : "m4a",
     chapters: parts,
     details: { total, cues, slides, markers: [] },
   };
   write(dest, info);
-  if (compact && !subtitle)
-    fs.rmSync(path.join(dir, base + ".m4a"), { force: true });
   return info;
 }
 let serial = Promise.resolve();
@@ -366,6 +396,12 @@ export function watchInboxes(home, spaces, index, stateFor) {
                     (d) =>
                       d.ext === "lesson" &&
                       d.name === info.title &&
+                      (name.endsWith(".vtt") ||
+                        (d.recording &&
+                          fs.statSync(
+                            path.join(home, "replays", s.id, d.base + ".m4a"),
+                            { throwIfNoEntry: false },
+                          )?.size > 0)) &&
                       d.pages.length === info.chapters.length,
                   ) ||
                   !fs.existsSync(out) ||
@@ -484,6 +520,7 @@ export async function previewPartial(home, s, key, docs, state) {
     );
     info.room = plan.items[key].room;
     info.preview = true;
+    info.recording = false;
     info.original = title;
     info.title =
       "转写中 · " +

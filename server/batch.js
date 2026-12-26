@@ -7,7 +7,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { transcribe } from "./speech.js";
 
-export const media = path.resolve(".local/media");
+import { ffmpeg, mediaReader } from "./media-tools.js";
 export const frameDir = (home, id) => path.join(home, "frames", id);
 export async function batch(req, res, url, home, id) {
   const ext = url.searchParams.get("ext")?.toLowerCase();
@@ -30,9 +30,7 @@ export async function batch(req, res, url, home, id) {
   };
   res.once("close", cancel);
   async function processTrack(mode) {
-    const child = spawn(media, [file, mode], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const child = mediaReader(file, mode);
     children.add(child);
     const done = once(child, "close").catch(() => [-1]);
     let rows = 0;
@@ -96,9 +94,6 @@ export async function batch(req, res, url, home, id) {
     });
     emit({ progress: 0 });
     if (ext === "ts") {
-      const ffmpeg = path.resolve(
-        "node_modules/@ffmpeg-installer/darwin-arm64/ffmpeg",
-      );
       if (!fs.existsSync(ffmpeg))
         throw Error("未安装 TS 转封装组件，请导入 MP4");
       const output = path.join(temp, "lecture.mp4");

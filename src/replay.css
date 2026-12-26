@@ -10,6 +10,31 @@
 .replay .archive {
   grid-column: 1/-1;
 }
+.replay .courseImport {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  align-items: center;
+  background: linear-gradient(110deg, #fff, #f3f5ff);
+}
+.courseImport > div {
+  flex: 1 1 340px;
+}
+.courseImport h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.replay .courseImport p {
+  margin: 6px 0 2px;
+  color: #34456b;
+  font-size: 14px;
+}
+.replay .courseImport .btn {
+  padding: 0 18px;
+  min-height: 42px;
+  font-size: 14px;
+}
 .replay p,
 .replay small {
   font-size: 13px;

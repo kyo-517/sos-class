@@ -1,10 +1,13 @@
 import { useStudy } from "./main";
 import { api } from "./core";
-import { localDate, transferSummary } from "./replay";
+import { semesterRange, replaySource, transferSummary } from "./replay";
 import { useEffect, useState } from "react";
 type Row = {
   key: string;
+  room?: string;
   indexed: boolean;
+  recording?: boolean;
+  restoreBase?: string;
   slides?: number;
   base?: string;
   bytes?: number;
@@ -18,44 +21,33 @@ type Row = {
 };
 export type Schedule = {
   course: string;
+  error?: string;
   enabled: boolean;
   online: boolean;
   rows: Row[];
   from?: string;
   to?: string;
 };
-function dates() {
-  const today = new Date(),
-    month = today.getMonth(),
-    year = today.getFullYear();
-  const from =
-    month >= 8
-      ? year + "-09-01"
-      : month === 0
-        ? year - 1 + "-09-01"
-        : year + "-02-01";
-  if (today.getHours() < 18) today.setDate(today.getDate() - 1);
-  const to = localDate(today);
-  return { from: from > to ? to : from, to };
-}
 export function supportedCourse(id?: string) {
   return !!id && id !== "demo";
 }
 export async function semesterAction(
   id: string,
   action: string,
-  range = dates(),
+  range = semesterRange(),
 ): Promise<Schedule> {
   return api("semester?space=" + id, { action, ...range });
 }
 export function summary(p: Schedule) {
   const count = p.rows.filter((r) => r.subtitle && r.indexed).length;
+  const playable = p.rows.filter((r) => r.recording).length;
   const fail = p.rows.filter(
     (r) => r.status === "失败" || r.job?.status.startsWith("未完成"),
   ).length;
   const missing = p.rows.filter((r) => r.status === "无回放").length;
   return [
     p.course + " · 已入库 " + count + " / " + (p.rows.length - missing),
+    playable ? playable + " 节可回听" : "",
     missing ? missing + " 节无回放" : "",
     fail ? fail + " 节待重试" : "",
     !p.enabled
@@ -70,7 +62,9 @@ export function summary(p: Schedule) {
 export function Semester({ id }: { id: string }) {
   const a = useStudy();
   const [state, set] = useState<Schedule>();
-  const [range, change] = useState(dates);
+  const [customRange, change] = useState<ReturnType<typeof semesterRange>>();
+  const range = customRange ?? semesterRange();
+  const sameRange = state?.from === range.from && state.to === range.to;
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   useEffect(() => {
@@ -112,14 +106,26 @@ export function Semester({ id }: { id: string }) {
   return (
     <div className="syncCourse">
       <div className="row wrap">
-        <b>{state ? summary(state) : "学期字幕"}</b>
+        <b>{state ? summary(state) : "学期回放"}</b>
         <button
           className="btn soft"
           disabled={busy}
           onClick={() => run("sync")}
         >
-          {state?.enabled ? "补齐缺失" : "同步本学期"}
+          {state?.enabled && sameRange
+            ? "补齐缺失"
+            : customRange
+              ? "同步所选日期"
+              : "同步本学期"}
         </button>
+        {a.hasClassroom && (
+          <button
+            className="btn primary"
+            onClick={() => a.studio({ tab: "原声" })}
+          >
+            打开课堂复习库
+          </button>
+        )}
         {state?.enabled && (
           <button className="more" disabled={busy} onClick={() => run("pause")}>
             暂停
@@ -155,9 +161,11 @@ export function Semester({ id }: { id: string }) {
           />
         </div>
       )}
+      {state?.error && <small role="alert">{state.error}</small>}
       {!state?.online && (
         <small>
-          在同济回放页点击扩展，连接到「{a.space?.name}」以同步字幕和课件截图。
+          在同济回放页点击扩展，连接到「{a.space?.name}
+          」以同步原声、字幕和课件截图。
         </small>
       )}
       {error && <p role="alert">{error}</p>}
@@ -167,7 +175,8 @@ export function Semester({ id }: { id: string }) {
           在 Chrome 打开这门课的任一回放，点 SOS Class
           扩展中的「连接本课程」。默认按课程名匹配，也可在扩展中填写工作区名称或
           ID（{id}）。原片分片用于断点续传，入库校验通过后自动清理。
-          保留字幕、分段、课件截图和关联页，点击「学校回放」返回原站。
+          可读取视频时保留原声、字幕和课堂截图。导入 PDF 或 PPTX
+          后可匹配相应页面。仅提供字幕的课次可读文字稿。
         </p>
         <div className="row wrap">
           <input
@@ -183,10 +192,25 @@ export function Semester({ id }: { id: string }) {
             value={range.to}
             onChange={(e) => change({ ...range, to: e.target.value })}
           />
+          {customRange && (
+            <button className="more" onClick={() => change(undefined)}>
+              恢复本学期
+            </button>
+          )}
         </div>
         {state?.rows.map((r) => (
           <div className="row wrap" key={r.key}>
             <span>{r.key}</span>
+            {replaySource(r.room) && (
+              <a
+                className="more"
+                href={r.room}
+                target="_blank"
+                rel="noreferrer"
+              >
+                学校回放
+              </a>
+            )}
             {r.base && r.subtitle && (
               <a
                 className="more"
@@ -207,36 +231,50 @@ export function Semester({ id }: { id: string }) {
                 <button
                   className="more"
                   key={d.id}
-                  onClick={() => a.open(d, 0)}
+                  onClick={() =>
+                    d.track
+                      ? a.studio({
+                          tab: "原声",
+                          track: d.track,
+                          time: a.state.progress[d.id]?.cueMs ?? 0,
+                        })
+                      : a.open(d, 0)
+                  }
                 >
-                  {d.preview ? "预览已转写部分" : "读字幕"}
+                  {d.preview
+                    ? "预览已转写部分"
+                    : d.track
+                      ? "播放回放"
+                      : "读字幕"}
                 </button>
               ))}
             <small>
               {r.job?.status.startsWith("未完成")
                 ? r.job.status
-                : r.indexed
-                  ? "已入库 · " +
-                    (r.slides ? r.slides + " 张课件截图" : "未提取到课件截图")
-                  : r.subtitle
-                    ? "字幕已保存"
-                    : r.job
-                      ? r.job.status + " " + r.job.progress + "%"
-                      : r.status === "已保存"
-                        ? "等待入库"
-                        : r.status === "失败"
-                          ? r.error
-                          : r.status === "下载中" && r.total
-                            ? (!state.enabled
-                                ? "已暂停 · "
-                                : r === current && recent
-                                  ? "最近传输 · "
-                                  : r.localTransfer
-                                    ? "排队或待续传 · "
-                                    : "等待连接 · ") +
-                              Math.floor((100 * (r.bytes || 0)) / r.total) +
-                              "%"
-                            : r.status}
+                : r.restoreBase && !r.recording
+                  ? r.error || "正在补齐原声 · " + r.status
+                  : r.indexed
+                    ? "已入库 · " +
+                      (r.slides ? r.slides + " 张课件截图" : "未提取到课件截图")
+                    : r.subtitle
+                      ? "字幕已保存"
+                      : r.job
+                        ? r.job.status + " " + r.job.progress + "%"
+                        : r.status === "已保存"
+                          ? "等待入库"
+                          : r.status === "失败"
+                            ? r.error
+                            : r.status === "下载中" && r.total
+                              ? (!state.enabled
+                                  ? "已暂停 · "
+                                  : r === current && recent
+                                    ? "最近传输 · "
+                                    : r.localTransfer
+                                      ? "排队或待续传 · "
+                                      : "等待连接 · ") +
+                                Math.floor((100 * (r.bytes || 0)) / r.total) +
+                                "%"
+                              : r.status}
             </small>
           </div>
         ))}

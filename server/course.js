@@ -9,7 +9,7 @@ export function mediaName(name) {
   );
 }
 const normalize = (name) => name.normalize("NFC").replace(/\s/g, "");
-export function courseSpace(spaces, course, workspace = "") {
+export function courseSpace(spaces, course, workspace = "", create) {
   if (
     typeof course !== "string" ||
     !normalize(course) ||
@@ -31,6 +31,12 @@ export function courseSpace(spaces, course, workspace = "") {
         ? "OS"
         : "";
     matches = pool.filter((s) => s.name === alias);
+  }
+  if (!matches.length && !workspace && create) {
+    const name = course.trim();
+    if (name.length > 60 || /[\x00-\x1f]/.test(name))
+      throw Error("请先创建简短的工作区名称，再指定该工作区");
+    return create(name);
   }
   if (!matches.length) throw Error("请先创建同名工作区，或填写已有工作区名称");
   if (matches.length > 1) throw Error("有多个同名工作区，请填写工作区 ID");

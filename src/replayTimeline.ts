@@ -1,8 +1,38 @@
 import { chapters } from "./chapters.ts";
 import type { Doc, Item } from "./core.ts";
-import { readTime } from "./replay.ts";
+import { readTime, type Cue } from "./replay.ts";
 
 type Entry = { time: number; index: number };
+export function captionLines(cues: Cue[]) {
+  const lines: (Entry & Cue)[] = [];
+  const ordered = cues
+    .filter(
+      (c) =>
+        c &&
+        Number.isFinite(c.time) &&
+        c.time >= 0 &&
+        typeof c.text === "string",
+    )
+    .sort((a, b) => a.time - b.time);
+  for (const { time, end, text } of ordered) {
+    const value = text.trim();
+    if (!value) continue;
+    const last = lines.at(-1);
+    // Speech recognition can emit a separate timestamp just for punctuation.
+    if (/^[，。！？、：；,.!?:;…]+$/.test(value)) {
+      if (last && time - (last.end ?? last.time) <= 1000) last.text += value;
+      continue;
+    }
+    if (last?.time === time) {
+      last.text += " " + value;
+      if (end != null && end > (last.end ?? time)) last.end = end;
+    } else {
+      lines.push({ time, end, index: lines.length, text: value });
+    }
+  }
+  return lines;
+}
+
 export function timeIndex(d: Doc): Entry[] {
   return d.pages
     .flatMap((p, index) => {

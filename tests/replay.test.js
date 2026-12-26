@@ -128,12 +128,32 @@ test("Replay links preserve the source time and reject unrelated or signed URLs"
 
 import {
   atTime,
+  captionLines,
   timeIndex,
   lessonVisuals,
   visualAt,
 } from "../src/replayTimeline.ts";
 import { replayFrames } from "../server/replay-doc.js";
 import { items, empty } from "../src/core.ts";
+
+test("replay captions preserve speech timestamps and skip standalone punctuation when seeking", () => {
+  const lines = captionLines([
+    { time: 4715420, end: 4717000, text: "下一句" },
+    { time: 4713860, end: 4714000, text: " 当前句 " },
+    { time: 4714000, text: "。" },
+    { time: 4715420, end: 4718000, text: "补充" },
+    { time: 4730000, text: "." },
+    { time: 4715200, text: " " },
+    { time: -1, text: "无效" },
+  ]);
+  assert.deepEqual(lines, [
+    { time: 4713860, end: 4714000, index: 0, text: "当前句。" },
+    { time: 4715420, end: 4718000, index: 1, text: "下一句 补充" },
+  ]);
+  assert.equal(atTime(lines, 4715420).index, 1);
+  assert.equal(atTime(lines, 4715000).index, 0);
+  assert.equal(atTime(lines, 4713859), undefined);
+});
 
 test("recording follows timestamps including backward seeks, duplicate anchors and missing chapter ends", () => {
   const entries = timeIndex({

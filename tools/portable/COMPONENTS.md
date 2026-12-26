@@ -1,0 +1,7 @@
+# Offline components
+
+- SenseVoiceSmall by Alibaba Group and the FunAudioLLM team. Copyright (C) 2023 Alibaba Group. Original model at https://huggingface.co/FunAudioLLM/SenseVoiceSmall . The unmodified ONNX int8 export and tokens by csukuangfj are from https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 . See FunASR.txt.
+- sherpa-onnx 2.0.4 Node bindings and runtime by the Next-gen Kaldi team, https://github.com/k2-fsa/sherpa-onnx . See Sherpa.txt, ORT.txt and ORT-Notices.txt for runtime notices.
+- BAAI BGE-small-zh-v1.5 by Beijing Academy of Artificial Intelligence, https://huggingface.co/BAAI/bge-small-zh-v1.5 . Quantized ONNX and tokenizer from https://huggingface.co/Xenova/bge-small-zh-v1.5 . See BGE.txt. Inference uses Hugging Face Tokenizers.js and Microsoft ONNX Runtime Web.
+- Windows and Linux builds use Tesseract.js with English and simplified Chinese tessdata from @tesseract.js-data, https://github.com/naptha/tesseract.js and https://github.com/tesseract-ocr/tessdata_fast . See OCR.txt and package licenses in node_modules. macOS uses Apple's Vision and AVFoundation frameworks.
+- FFmpeg 7.1.3 is an independent executable, built from the unmodified release under LGPL 2.1 or later. See FFmpeg.txt and build-ffmpeg.sh. The corresponding source archive is supplied alongside the packages at https://github.com/kyo-517/sos-class/releases/tag/v0.6.0 . You can replace runtime/ffmpeg or runtime/ffmpeg.exe with a compatible build.

@@ -36,9 +36,14 @@ export function recognize(doc, file, index) {
   doc.scanning = true;
   doc.scanError = "";
   queue = queue.then(async () => {
-    const proc = spawn(".local/book", [doc.file, ...ids], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const native = fs.existsSync(".local/book");
+    const proc = spawn(
+      native ? ".local/book" : process.execPath,
+      native ? [doc.file, ...ids] : ["server/ocr.js", doc.file, ...ids],
+      {
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
     const exit = new Promise((resolve) => {
       proc.once("error", () => resolve(-1));
       proc.once("close", resolve);

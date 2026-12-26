@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { unzipSync, strFromU8 } from "fflate";
+import { semesterRange } from "../src/replay.ts";
 import { courseSpace, mediaName } from "../server/course.js";
 import { semester } from "../server/semester.js";
 import { importOne, courseFor } from "../server/ingest.js";
@@ -212,6 +213,7 @@ test("extension checks the exact title and platform course number before opening
 });
 test("the player sends timed text and still transfers a readable MP4", async () => {
   const actions = [];
+  let capabilities = { media: true, transcribe: true };
   const track = {
     kind: "subtitles",
     mode: "disabled",
@@ -245,6 +247,7 @@ test("the player sends timed text and still transfers a readable MP4", async () 
         onMessage: { addListener() {} },
         sendMessage: async (msg) => {
           actions.push(msg);
+          if (msg.action === "capabilities") return capabilities;
           return { offset: 0, accepted: true };
         },
       },
@@ -255,12 +258,31 @@ test("the player sends timed text and still transfers a readable MP4", async () 
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(
     actions.map((m) => m.action),
-    ["subtitles", "offset", "offer"],
+    ["capabilities", "subtitles", "offset", "offer"],
   );
-  assert.equal(actions[0].withVideo, true);
+  assert.equal(actions[1].withVideo, true);
   assert.equal(actions[0].workspace, s.id);
-  assert.match(actions[0].text, /00:00:02.000 --> 00:00:34.000/);
+  assert.match(actions[1].text, /00:00:02.000 --> 00:00:34.000/);
   assert.equal(track.mode, "disabled");
+  actions.length = 0;
+  capabilities = { media: false, transcribe: false };
+  await context.downloadLesson(course, s.id, key, false);
+  assert.deepEqual(
+    actions.map((m) => m.action),
+    ["capabilities", "subtitles"],
+  );
+  assert.ok(!actions[1].withVideo);
+  actions.length = 0;
+  player.textTracks = [];
+  assert.match(
+    (await context.downloadLesson(course, s.id, key, false)).error,
+    /本地转写/,
+  );
+  assert.deepEqual(
+    actions.map((m) => m.action),
+    ["capabilities"],
+  );
+  player.textTracks = [track];
   actions.length = 0;
   player.currentSrc = "blob:https://look.tongji.edu.cn/sample";
   await context.downloadLesson(course, s.id, key, false);
@@ -269,4 +291,156 @@ test("the player sends timed text and still transfers a readable MP4", async () 
     ["subtitles"],
   );
   assert.ok(!actions[0].withVideo);
+});
+
+test("explicit semester sync repairs a legacy audio gap but leaves completed recordings alone", async (t) => {
+  const { home, run, file } = setup(t);
+  const archive = path.join(home, "replays", s.id);
+  const base = "replay-0123456789abcdef0123-1761552000000";
+  const title = path.basename(file);
+  fs.mkdirSync(archive, { recursive: true });
+  const manifest = path.join(archive, base + ".lesson.json");
+  const legacy = {
+    title,
+    room,
+    compact: true,
+    recording: false,
+    chapters: [{ title: "连续性方程" }],
+    details: { cues: [{ time: 0, text: "原字幕" }] },
+  };
+  fs.writeFileSync(manifest, JSON.stringify(legacy));
+  const transfer = () => {
+    run("offset", { key, room, total: 1024 });
+    run("chunk", {
+      key,
+      offset: 0,
+      data: Buffer.alloc(1024).toString("base64"),
+    });
+  };
+  const sync = () =>
+    semester(home, s, { action: "sync", from: "2026-09-01", to: "2026-12-01" });
+  transfer();
+  assert.equal(sync().next, undefined);
+  fs.unlinkSync(file + ".mp4");
+  assert.equal(run("heartbeat").next, undefined);
+  assert.equal(sync().next, key);
+  transfer();
+  // Stand in for an already completed audio extraction on a retry.
+  fs.writeFileSync(path.join(archive, base + ".m4a"), "audio");
+  const restored = await importOne(
+    home,
+    s.id,
+    file + ".mp4",
+    [],
+    empty,
+    {},
+    true,
+  );
+  assert.deepEqual(restored, { ...legacy, recording: true, mediaExt: "m4a" });
+  fs.unlinkSync(file + ".mp4");
+  assert.equal(sync().next, undefined);
+  assert.equal(run("status").rows[0].recording, true);
+});
+
+test("one-click sync creates one workspace, pins its teaching group and handles semester boundaries", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "sos-term-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const spaces = [];
+  const create = (name) => {
+    const ws = { id: "new", name };
+    spaces.push(ws);
+    return ws;
+  };
+  const target = courseSpace(spaces, course, "", create);
+  assert.equal(courseSpace(spaces, course, "", create), target);
+  assert.throws(() => courseSpace(spaces, course, "typo", create));
+  assert.throws(() => courseSpace(spaces, "A".repeat(61), "", create));
+  assert.equal(spaces.length, 1);
+  assert.deepEqual(semesterRange(new Date(2027, 0, 8, 9)), {
+    from: "2026-09-01",
+    to: "2027-01-07",
+  });
+  const request = {
+    action: "sync",
+    source: "1:22",
+    course,
+    ...semesterRange(new Date(2028, 7, 31, 18)),
+  };
+  assert.equal(request.from, "2028-02-01");
+  assert.equal(request.to, "2028-08-31");
+  assert.equal(semester(home, target, request).scan, true);
+  assert.throws(
+    () => semester(home, target, { ...request, source: "1:23" }),
+    /其他课程/,
+  );
+  const first = "2028-02-02第1-2节";
+  assert.equal(
+    semester(home, target, {
+      ...request,
+      action: "catalog",
+      entries: [{ key: first }],
+    }).next,
+    first,
+  );
+  assert.equal(semester(home, target, request).next, first);
+});
+
+test("picker rechecks the selected timetable entry, title and teaching group before connecting", async () => {
+  let player = { url: room, title: course + key };
+  let injected = 0;
+  let label = course;
+  const context = vm.createContext({
+    URL,
+    document: {
+      querySelectorAll() {
+        return [
+          {
+            querySelector(sel) {
+              return sel === ".course_name"
+                ? { innerText: label }
+                : new URL(room);
+            },
+          },
+        ];
+      },
+    },
+    chrome: {
+      action: { onClicked: { addListener() {} } },
+      runtime: { onMessage: { addListener() {} } },
+      tabs: {
+        create: async () => ({ id: 5 }),
+        update() {},
+        get: async () => player,
+      },
+      scripting: {
+        async executeScript({ func, args, files }) {
+          if (files) {
+            assert.equal(files[0], "semester.js");
+            injected++;
+            return [];
+          }
+          return [{ result: await func(...args) }];
+        },
+      },
+    },
+  });
+  vm.runInContext(fs.readFileSync("extension/action.js", "utf8"), context);
+  const pick = (url = "https://look.tongji.edu.cn/?sos_import=1") =>
+    context.dispatch(
+      { action: "pickCourse", course, index: 0 },
+      { id: 2, url },
+    );
+  await assert.rejects(pick("https://example.org/"), /课表/);
+  label = "大学物理 AB";
+  await assert.rejects(pick(), /未找到/);
+  label = course;
+  player.title = "大学物理 AB" + key;
+  await assert.rejects(pick(), /不符/);
+  player = { url: room.replace("22", "23"), title: course + key };
+  await assert.rejects(pick(), /不符/);
+  assert.equal(injected, 0);
+  player.url = room;
+  assert.equal((await pick()).ok, true);
+  assert.equal(injected, 1);
+  assert.equal(context.sosSelectedCourse.name, "大学物理A");
 });

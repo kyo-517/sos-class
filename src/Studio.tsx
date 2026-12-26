@@ -1,4 +1,5 @@
 import { captionMatch } from "./retrieve";
+import { classroomLesson } from "./classroom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
@@ -12,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api, review, wrong, type Item, type StudioProgress } from "./core";
-import { readTime, stamp } from "./replay";
+import { readTime, replayLink, stamp } from "./replay";
 import { useStudy } from "./main";
 import "./studio.css";
 import { StudioSlides } from "./StudioSlides";
@@ -32,6 +33,8 @@ export type StudioTarget = {
 };
 type Row = [number, number, string, string[]];
 export type Lesson = {
+  docId?: string;
+  pageKeys?: string[];
   n: number;
   num: number;
   sn: string;
@@ -72,6 +75,7 @@ type Exercise = {
   rounds: [number, number, number, number, number, number, number, string][];
 };
 type Data = {
+  automatic?: boolean;
   title: string;
   notice: string;
   lessons: Lesson[];
@@ -107,7 +111,7 @@ export function ListenHere({ x }: { x: Item }) {
   const target = hit ? source(hit) : null;
   const moment = x.moments?.[0];
   const point = moment || target;
-  if (a.space?.studio && point?.track)
+  if (a.hasClassroom && point?.track)
     return (
       <button
         className="btn soft"
@@ -182,7 +186,56 @@ export function Studio() {
     [error, fail] = useState("");
   useEffect(() => {
     let live = true;
-    api("studio?space=" + a.id)
+    async function collect(): Promise<Data | null> {
+      const prepared: Data | null = a.space?.studio
+        ? await api("studio?space=" + a.id)
+        : null;
+      const extra = a.docs.filter(
+        (d) =>
+          d.ext === "lesson" &&
+          d.track &&
+          d.recording &&
+          d.base &&
+          !prepared?.lessons.some((l) => l.n === d.track),
+      );
+      if (!extra.length) return prepared;
+      const results = await Promise.allSettled(
+        extra.map(async (d, i) => {
+          const { details } = await api(
+            "lesson?space=" + a.id + "&base=" + encodeURIComponent(d.base!),
+          );
+          return classroomLesson(
+            d,
+            details,
+            a.docs,
+            (prepared?.lessons.length || 0) + i + 1,
+          );
+        }),
+      );
+      const lessons = results.flatMap((r) =>
+        r.status === "fulfilled" ? [r.value] : [],
+      );
+      const missing = extra.filter((_, i) => results[i].status === "rejected");
+      if (live)
+        fail(
+          missing.length
+            ? "以下回放暂时无法加载字幕：" +
+                missing.map((d) => d.name).join("、")
+            : "",
+        );
+      if (prepared)
+        return { ...prepared, lessons: [...prepared.lessons, ...lessons] };
+      if (!lessons.length) return null;
+      return {
+        automatic: true,
+        title: a.space?.name || "",
+        notice: "",
+        lessons,
+        topics: [],
+        graph: {},
+      };
+    }
+    collect()
       .then((d) => {
         if (live) set(d);
       })
@@ -192,8 +245,8 @@ export function Studio() {
     return () => {
       live = false;
     };
-  }, [a.id]);
-  if (error) return <p className="alert">{error}</p>;
+  }, [a.id, a.docs, a.space?.studio]);
+  if (error && !data) return <p className="alert">{error}</p>;
   if (data === undefined) return <p>正在整理你的课堂资料…</p>;
   if (!data)
     return (
@@ -201,7 +254,12 @@ export function Studio() {
         导入课堂回放
       </button>
     );
-  return <Desk data={data} />;
+  return (
+    <>
+      {error && <p className="alert">{error}</p>}
+      <Desk data={data} />
+    </>
+  );
 }
 
 function CaseStudy({
@@ -338,7 +396,8 @@ function Desk({ data }: { data: Data }) {
   const by = useMemo(() => new Map(data.lessons.map((l) => [l.n, l])), [data]);
   const cards = a.all.filter((x) => x.d.ext === "quiz");
   const weak = cards.filter(wrong);
-  const [tab, show] = useState(target.tab || "我的复习"),
+  const defaultTab = data.automatic ? "原声" : "我的复习";
+  const [tab, show] = useState(target.tab || defaultTab),
     [q, search] = useState(target.query || ""),
     [filter, choose] = useState(0),
     [tag, category] = useState(""),
@@ -346,10 +405,26 @@ function Desk({ data }: { data: Data }) {
     [node, selectNode] = useState(""),
     [image, zoom] = useState(""),
     [onlyWrong, toggleWrong] = useState(false);
+  const recent =
+    data.automatic &&
+    a.recent.find(
+      (d) =>
+        d.track && by.has(d.track) && a.state.progress[d.id]?.cueMs != null,
+    );
+  const resume =
+    recent && a.state.progress[recent.id].at > (p.last?.at || 0)
+      ? { track: recent.track!, time: a.state.progress[recent.id].cueMs! }
+      : p.last && by.has(p.last.track)
+        ? p.last
+        : undefined;
   const [track, change] = useState(
-    target.track || p.last?.track || data.exercise?.track || data.lessons[0].n,
+    target.track || resume?.track || data.exercise?.track || data.lessons[0].n,
   );
   const lesson = by.get(track) || data.lessons[0];
+  const captions = useMemo(
+    () => lesson.rows.map(([time, , text]) => ({ time, text })),
+    [lesson],
+  );
   const [browse, setBrowse] = useState<SlideBrowse>({ source: "frames" });
   const [split, setSplit] = useState(() => {
     const saved = Number(localStorage.getItem("studio-slide-width"));
@@ -363,7 +438,7 @@ function Desk({ data }: { data: Data }) {
     localStorage.setItem("studio-slide-width", String(v));
   }
   const [time, seek] = useState(
-    target.time ?? p.last?.time ?? data.exercise?.start ?? 0,
+    target.time ?? resume?.time ?? data.exercise?.start ?? 0,
   );
   const audio = useRef<HTMLAudioElement>(null),
     player = useRef<HTMLDivElement>(null);
@@ -405,6 +480,10 @@ function Desk({ data }: { data: Data }) {
     : undefined;
   const nextLine = lesson.rows.findIndex(([t]) => t > time);
   const idx = Math.max(0, (nextLine < 0 ? lesson.rows.length : nextLine) - 1);
+  const line = lesson.rows[idx];
+  const speaking =
+    !lesson.docId || (line && time >= line[0] && time < line[1] + 1000);
+  const room = current && replayLink(current.d.room, time);
   const cardAt = (n: number, t: number) =>
     cards.find((c) => c.track === n && c.atMs === t);
   const cardHits = (n: number, t: number) =>
@@ -450,6 +529,7 @@ function Desk({ data }: { data: Data }) {
       if (place)
         progress[place.d.id] = {
           p: place.i,
+          cueMs: pt.time,
           at: pt.at,
           seen: [
             ...new Set([...(s.progress[place.d.id]?.seen || []), place.i]),
@@ -465,7 +545,9 @@ function Desk({ data }: { data: Data }) {
     const point = Math.max(0, Math.min(l.total - 10, t));
     if (loaded.current !== n) {
       setBrowse({ source: "frames" });
-      el.src = asset(a.id, l.sn + ".m4a");
+      el.src = l.docId
+        ? "/api/recording?space=" + a.id + "&id=" + l.docId
+        : asset(a.id, l.sn + ".m4a");
       loaded.current = n;
     }
     el.playbackRate = p.speed || 1;
@@ -500,7 +582,15 @@ function Desk({ data }: { data: Data }) {
     try {
       local = JSON.parse(localStorage.getItem(resumeKey) || "null");
     } catch {}
-    if (!target.track && local?.at > (p.last?.at || 0) && by.has(local.track))
+    if (
+      !target.track &&
+      local?.at >
+        Math.max(
+          p.last?.at || 0,
+          recent ? a.state.progress[recent.id].at : 0,
+        ) &&
+      by.has(local.track)
+    )
       load(local.track, local.time, false);
     else load(lesson.n, time, false);
     window.addEventListener("pagehide", cachePoint);
@@ -513,7 +603,7 @@ function Desk({ data }: { data: Data }) {
     };
   }, []);
   useEffect(() => {
-    show(target.tab || "我的复习");
+    show(target.tab || defaultTab);
     toggleWrong(false);
     reveal("");
 
@@ -530,7 +620,11 @@ function Desk({ data }: { data: Data }) {
       );
       choose(target.resume?.filter ?? target.track);
       setBrowse(target.resume?.browse ?? { source: "frames" });
-    } else if (target.tab === "原声" && !target.query && !target.tag)
+    } else if (
+      (target.tab || defaultTab) === "原声" &&
+      !target.query &&
+      !target.tag
+    )
       choose(loaded.current || lesson.n);
   }, [target]);
   useEffect(() => {
@@ -707,14 +801,9 @@ function Desk({ data }: { data: Data }) {
     }));
   }
   const back = target.back && a.all.find((x) => x.key === target.back);
-  const mainTabs = [
-    "我的复习",
-    "跨讲重点",
-    "逐讲笔记",
-    "自测",
-    "原声",
-    "概念关联",
-  ];
+  const mainTabs = data.automatic
+    ? ["原声", "逐讲笔记", "我的复习"]
+    : ["我的复习", "跨讲重点", "逐讲笔记", "自测", "原声", "概念关联"];
   const pageLink = (n: number, i: number) => {
     const pdf = a.docs.find(
       (d) => d.ext === "pdf" && d.lecture === n && d.pages[i - 1],
@@ -749,7 +838,7 @@ function Desk({ data }: { data: Data }) {
           <input
             type="search"
             aria-label="搜索课堂"
-            placeholder="搜优先数、GetBlk、老师的原话…"
+            placeholder="搜索课堂原话、章节…"
             value={q}
             onChange={(e) => {
               if (["我的复习", "覆盖核验"].includes(tab)) navigate("原声");
@@ -771,12 +860,14 @@ function Desk({ data }: { data: Data }) {
             {v}
           </button>
         ))}
-        <button
-          className={tab === "覆盖核验" ? "on" : ""}
-          onClick={() => navigate("覆盖核验")}
-        >
-          覆盖核验
-        </button>
+        {!data.automatic && (
+          <button
+            className={tab === "覆盖核验" ? "on" : ""}
+            onClick={() => navigate("覆盖核验")}
+          >
+            覆盖核验
+          </button>
+        )}
       </div>
       <div
         className={"studio-layout" + (listening ? " isListening" : "")}
@@ -810,29 +901,31 @@ function Desk({ data }: { data: Data }) {
               </select>
               {tab === "原声" && (
                 <>
-                  <select
-                    aria-label="筛选片段"
-                    value={tag}
-                    onChange={(e) => {
-                      category(e.target.value);
-                      more(40);
-                    }}
-                  >
-                    {[
-                      "",
-                      "强调",
-                      "考核",
-                      "辨析",
-                      "举例",
-                      "追问",
-                      "口述候选",
-                      "待核",
-                    ].map((k) => (
-                      <option value={k} key={k}>
-                        {k || "所有片段"}
-                      </option>
-                    ))}
-                  </select>
+                  {!data.automatic && (
+                    <select
+                      aria-label="筛选片段"
+                      value={tag}
+                      onChange={(e) => {
+                        category(e.target.value);
+                        more(40);
+                      }}
+                    >
+                      {[
+                        "",
+                        "强调",
+                        "考核",
+                        "辨析",
+                        "举例",
+                        "追问",
+                        "口述候选",
+                        "待核",
+                      ].map((k) => (
+                        <option value={k} key={k}>
+                          {k || "所有片段"}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {!synced && (
                     <button
                       className="link-soft"
@@ -868,31 +961,42 @@ function Desk({ data }: { data: Data }) {
           )}
           {tab === "我的复习" && (
             <>
-              <div className="row between wrap studioSummary">
-                <button className="link-soft" onClick={() => navigate("自测")}>
-                  已掌握 {cards.filter((x) => x.m.level).length} /{" "}
-                  {cards.length} 道
-                </button>
-                {weak.length > 0 && (
-                  <button className="link-soft" onClick={() => a.jump(weak[0])}>
-                    回顾错题 · {weak.length}
-                  </button>
-                )}
-                <label>
-                  每日新卡{" "}
-                  <select
-                    value={p.goal ?? 12}
-                    onChange={(e) => {
-                      const goal = +e.target.value;
-                      edit((s) => ({ ...s, goal }));
-                    }}
+              {!data.automatic && (
+                <div className="row between wrap studioSummary">
+                  <button
+                    className="link-soft"
+                    onClick={() => navigate("自测")}
                   >
-                    {[5, 8, 12, 20, 30].map((n) => (
-                      <option key={n}>{n}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+                    已掌握 {cards.filter((x) => x.m.level).length} /{" "}
+                    {cards.length} 道
+                  </button>
+                  {weak.length > 0 && (
+                    <button
+                      className="link-soft"
+                      onClick={() => a.jump(weak[0])}
+                    >
+                      回顾错题 · {weak.length}
+                    </button>
+                  )}
+                  <label>
+                    每日新卡{" "}
+                    <select
+                      value={p.goal ?? 12}
+                      onChange={(e) => {
+                        const goal = +e.target.value;
+                        edit((s) => ({ ...s, goal }));
+                      }}
+                    >
+                      {[5, 8, 12, 20, 30].map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+              {data.automatic && !pins.length && (
+                <p>在播放器中点星标，即可收藏当前讲解。</p>
+              )}
               {pins.length > 0 && (
                 <article className="studio-card">
                   <h2>收藏的原声</h2>
@@ -922,30 +1026,32 @@ function Desk({ data }: { data: Data }) {
                   zoom={(k) => zoom(asset(a.id, k))}
                 />
               )}
-              <article className="studio-card">
-                <div className="row between">
-                  <h2>老师反复讲到的内容</h2>
-                  <button
-                    className="link-soft"
-                    onClick={() => navigate("跨讲重点")}
-                  >
-                    全部 {data.topics.length} 个专题
-                  </button>
-                </div>
-                {data.topics.slice(0, 4).map((t) => (
-                  <button
-                    key={t.label}
-                    className="studio-line"
-                    onClick={() => {
-                      navigate("跨讲重点");
-                      search(t.label);
-                    }}
-                  >
-                    {t.label}
-                    <ChevronRight size={14} />
-                  </button>
-                ))}
-              </article>
+              {!data.automatic && (
+                <article className="studio-card">
+                  <div className="row between">
+                    <h2>老师反复讲到的内容</h2>
+                    <button
+                      className="link-soft"
+                      onClick={() => navigate("跨讲重点")}
+                    >
+                      全部 {data.topics.length} 个专题
+                    </button>
+                  </div>
+                  {data.topics.slice(0, 4).map((t) => (
+                    <button
+                      key={t.label}
+                      className="studio-line"
+                      onClick={() => {
+                        navigate("跨讲重点");
+                        search(t.label);
+                      }}
+                    >
+                      {t.label}
+                      <ChevronRight size={14} />
+                    </button>
+                  ))}
+                </article>
+              )}
             </>
           )}
           {tab === "跨讲重点" &&
@@ -1013,20 +1119,21 @@ function Desk({ data }: { data: Data }) {
                   </summary>
                   <div className="source-chips">
                     {sectionLink(l.n, 0, "从头听")}
-                    {[
-                      ["分段笔记", "-notes.md"],
-                      ["全文", ".md"],
-                      ["字幕", ".vtt"],
-                    ].map(([label, key]) => (
-                      <a
-                        className="studio-chip"
-                        key={key}
-                        href={asset(a.id, l.sn + key)}
-                        download
-                      >
-                        {label}
-                      </a>
-                    ))}
+                    {!l.docId &&
+                      [
+                        ["分段笔记", "-notes.md"],
+                        ["全文", ".md"],
+                        ["字幕", ".vtt"],
+                      ].map(([label, key]) => (
+                        <a
+                          className="studio-chip"
+                          key={key}
+                          href={asset(a.id, l.sn + key)}
+                          download
+                        >
+                          {label}
+                        </a>
+                      ))}
                   </div>
                   {l.sections.map(([t, , heading, ids, pg], i) => (
                     <details key={t}>
@@ -1035,7 +1142,7 @@ function Desk({ data }: { data: Data }) {
                       </summary>
                       <div className="source-chips">
                         {sectionLink(l.n, t)}
-                        {pg && pageLink(l.num, pg)}
+                        {pg && !l.docId && pageLink(l.num, pg)}
                         {ids.map(chip)}
                       </div>
                       <p>{l.notes[i]}</p>
@@ -1056,16 +1163,19 @@ function Desk({ data }: { data: Data }) {
           {synced && (
             <StudioTranscript
               key={lesson.n}
-              lesson={lesson}
+              rows={captions}
               index={idx}
+              speaking={speaking}
               play={(t) => play(lesson.n, t)}
             />
           )}
           {listening && !synced && (
             <>
               <small>
-                {lines.length} 段 ·
-                自动筛选可能包含否定句或识别错误。口述候选与课件用词重合较少，需听原声确认。
+                {lines.length} 段 ·{" "}
+                {data.automatic
+                  ? "请以课堂原声为准"
+                  : "自动筛选可能包含否定句或识别错误。口述候选与课件用词重合较少，需听原声确认。"}
               </small>
               {q && !tag && (
                 <div className="studio-search-more">
@@ -1386,7 +1496,7 @@ function Desk({ data }: { data: Data }) {
               time={time}
               active={listening}
               playing={playing}
-              caption={lesson.rows[idx]?.[2]}
+              caption={speaking ? line?.[2] : undefined}
               browse={browse}
               setBrowse={setBrowse}
               toggle={() => {
@@ -1402,7 +1512,7 @@ function Desk({ data }: { data: Data }) {
                   <button className="frame-open" onClick={() => zoom(url)}>
                     <img src={url} alt="当前课堂画面" />
                   </button>
-                  {i
+                  {i && !lesson.docId
                     ? pageLink(lesson.num, i)
                     : linkedPage && (
                         <button
@@ -1436,7 +1546,20 @@ function Desk({ data }: { data: Data }) {
                     <Sparkles size={15} />
                     问这一段
                   </button>
-                  <button className="link-soft" onClick={() => a.jump(current)}>
+                  {room && (
+                    <a
+                      className="link-soft"
+                      href={room}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      打开完整回放
+                    </a>
+                  )}
+                  <button
+                    className="link-soft"
+                    onClick={() => a.open(current.d, current.i, time)}
+                  >
                     <BookOpen size={15} />
                     阅读与勾画
                   </button>

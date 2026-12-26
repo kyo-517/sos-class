@@ -26,6 +26,27 @@ function save(file, value) {
   });
   fs.renameSync(file + ".tmp", file);
 }
+function publishedLessons(home, id) {
+  const published = new Map();
+  const archive = path.join(home, "replays", id);
+  if (!fs.existsSync(archive)) return published;
+  for (const name of fs.readdirSync(archive)) {
+    if (!name.endsWith(".lesson.json")) continue;
+    const info = read(path.join(archive, name), {});
+    if (!info?.compact || !info.chapters?.length) continue;
+    const base = name.slice(0, -12);
+    published.set(info.title, {
+      slides: info.details?.slides?.length || 0,
+      base,
+      recording:
+        !!info.recording &&
+        !!fs.statSync(path.join(archive, base + ".m4a"), {
+          throwIfNoEntry: false,
+        })?.size,
+    });
+  }
+  return published;
+}
 export function paired(home, req) {
   const id = read(path.join(home, "extension.json"), {}).id;
   return (
@@ -58,18 +79,20 @@ export function semester(home, s, b = {}) {
       (b.room && !matches(b.room))
     )
       throw Error("此工作区已关联其他课程，请使用独立工作区");
-    if (!plan.source && action !== "heartbeat") throw Error("请先连接课程页");
+    if (!plan.source && action !== "heartbeat" && action !== "sync")
+      throw Error("请先连接课程页");
     // An idle connection alone should not permanently bind an empty workspace.
-    if (plan.enabled) plan.source = source;
+    if (plan.enabled || action === "sync") plan.source = source;
   }
   const local = path.join(home, "staging", s.id);
   fs.mkdirSync(local, { recursive: true, mode: 0o700 });
+  let published;
   if (action === "sync") {
     if (
       !validDay(b.from) ||
       !validDay(b.to) ||
       b.to < b.from ||
-      Date.parse(b.to) - Date.parse(b.from) > 200 * 86400000
+      Date.parse(b.to) - Date.parse(b.from) > 213 * 86400000
     )
       throw Error("日期区间应在一个学期内");
     Object.assign(plan, {
@@ -80,12 +103,30 @@ export function semester(home, s, b = {}) {
       requested: Date.now(),
       error: "",
     });
-    for (const value of Object.values(plan.items))
-      if (value.status === "失败") {
+    published = publishedLessons(home, s.id);
+    for (const [key, value] of Object.entries(plan.items)) {
+      // Only an explicit sync may request audio for a legacy video. Never
+      // re-download caption-only lessons or files awaiting local processing.
+      const prior = published.get(prefix + key);
+      const restore =
+        value.status === "已保存" &&
+        value.total &&
+        prior &&
+        !prior.recording &&
+        validKey(key) &&
+        key.slice(0, 10) >= plan.from &&
+        key.slice(0, 10) <= plan.to &&
+        !fs.existsSync(path.join(local, prefix + key + ".mp4"));
+      if (restore) {
+        value.bytes = 0;
+        value.restoreBase = prior.base;
+      }
+      if (value.status === "失败" || restore) {
         value.status = "待处理";
         value.error = "";
         value.retries = 0;
       }
+    }
   } else if (action === "pause") plan.enabled = false;
   else if (action === "heartbeat") {
     plan.online = Date.now();
@@ -131,6 +172,8 @@ export function semester(home, s, b = {}) {
       entry.status = "失败";
       entry.error = String(b.message || "无法读取").slice(0, 100);
     } else if (action === "subtitles") {
+      if (entry.restoreBase && !b.withVideo)
+        throw Error("已有字幕，本次未能读取视频以补齐原声");
       if (
         !/^WEBVTT\n/.test(b.text) ||
         b.text.length > 8000000 ||
@@ -151,7 +194,7 @@ export function semester(home, s, b = {}) {
         b.total > 5 * 1024 ** 3
       )
         throw Error("媒体长度异常");
-      if (size && entry.total !== b.total)
+      if ((size || entry.restoreBase) && entry.total !== b.total)
         throw Error("媒体长度发生变化，请核对缓存");
       Object.assign(entry, {
         total: b.total,
@@ -238,19 +281,7 @@ export function semester(home, s, b = {}) {
   };
   if (action === "heartbeat" || action === "catalog") return work;
   const jobs = jobStatus(home, s.id).jobs;
-  const published = new Map();
-  const archive = path.join(home, "replays", s.id);
-  if (fs.existsSync(archive))
-    for (const n of fs.readdirSync(archive)) {
-      if (n.endsWith(".lesson.json")) {
-        const info = read(path.join(archive, n), {});
-        if (info.compact && info.chapters?.length)
-          published.set(info.title, {
-            slides: info.details?.slides?.length || 0,
-            base: n.slice(0, -12),
-          });
-      }
-    }
+  published ??= publishedLessons(home, s.id);
   return {
     ...work,
     course: s.name,

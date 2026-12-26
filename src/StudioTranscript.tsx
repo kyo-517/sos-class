@@ -1,40 +1,50 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import { stamp } from "./replay";
-import type { Lesson } from "./Studio";
+
+type Caption = { time: number; text: string };
 
 const Line = memo(function Line({
   row,
   active,
 }: {
-  row: Lesson["rows"][number];
+  row: Caption;
   active: boolean;
 }) {
   return (
     <button
       className={active ? "spoken" : ""}
       aria-current={active ? "true" : undefined}
-      data-time={row[0]}
+      data-time={row.time}
     >
-      <time>{stamp(row[0]).slice(0, 8)}</time>
-      {row[2] || "无字幕，可回听核对"}
+      <time>{stamp(row.time).slice(0, 8)}</time>
+      {row.text || "无字幕，可回听核对"}
     </button>
   );
 });
 export function StudioTranscript({
-  lesson,
+  rows,
   index,
+  speaking = true,
   play,
 }: {
-  lesson: Lesson;
+  rows: Caption[];
   index: number;
+  speaking?: boolean;
   play: (ms: number) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const [auto, follow] = useState(true);
+  const lines = useMemo(
+    () =>
+      rows.map((row, i) => (
+        <Line key={i} row={row} active={speaking && index === i} />
+      )),
+    [rows, speaking, index],
+  );
   useLayoutEffect(() => {
     const el = list.current,
-      current = el?.children[index] as HTMLElement;
+      current = el?.children[Math.max(0, index)] as HTMLElement;
     if (!auto || !el || !current) return;
     function center() {
       if (el && current)
@@ -45,7 +55,7 @@ export function StudioTranscript({
     const resize = new ResizeObserver(center);
     resize.observe(el);
     return () => resize.disconnect();
-  }, [auto, index, lesson]);
+  }, [auto, index, rows]);
   return (
     <>
       <div className="studioCaptionHead">
@@ -88,9 +98,7 @@ export function StudioTranscript({
           }
         }}
       >
-        {lesson.rows.map((row, i) => (
-          <Line key={i} row={row} active={index === i} />
-        ))}
+        {lines}
       </div>
     </>
   );

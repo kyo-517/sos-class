@@ -153,7 +153,7 @@ export function captionMatch(all: Item[], x: Item) {
   const keys = words(title).filter((w) => w.length > 1);
   if (!keys.length) return;
   const pool = all.filter(
-    (t) => !!t.stamp && !t.d.track && !t.track && t.d !== x.d,
+    (t) => !!t.stamp && (!t.d.track || t.d.recording) && !t.track && t.d !== x.d,
   );
   const best = rank(pool, title)[0];
   if (!best) return;

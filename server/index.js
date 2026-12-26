@@ -1,6 +1,6 @@
 import { connector } from "./connector.js";
 import { inventory, issue, deliver, receive } from "./packages.js";
-import { replaySource } from "../src/replay.ts";
+import { replaySource, semesterRange } from "../src/replay.ts";
 import { replayExport } from "./replay-export.js";
 import { replayFrames, replayPages } from "./replay-doc.js";
 import { courseSpace } from "./course.js";
@@ -8,6 +8,7 @@ import { semester, paired, offer } from "./semester.js";
 import {
   watchInboxes,
   jobStatus,
+  replayCapabilities,
   watchPreviews,
   previewDir,
 } from "./ingest.js";
@@ -22,7 +23,8 @@ import {
   studioAsset,
   addStudyData,
 } from "./studio.js";
-import { batch, media, frameDir } from "./batch.js";
+import { hasMedia, portableOcr } from "./media-tools.js";
+import { batch, frameDir } from "./batch.js";
 import { available as speech, transcribe } from "./speech.js";
 import { promisify } from "node:util";
 import http from "node:http";
@@ -123,7 +125,7 @@ async function scan(s) {
             (/^(png|jpe?g|webp)$/.test(ext)
               ? [
                   concept(
-                    fs.existsSync(vision)
+                    hasVision
                       ? await ocr(await fs.promises.readFile(file))
                       : "",
                     path.parse(file).name,
@@ -169,9 +171,10 @@ async function scan(s) {
       const file = path.join(folder, name);
       try {
         const stat = fs.statSync(file);
-        if (!cache.has(file)) {
+        if (cache.get(file)?.created !== stat.mtimeMs) {
           const info = read(file, null);
           if (info.preview && titles.has(info.original)) continue;
+          recorded.delete(file);
           if (info.automatic && info.details?.cues)
             recorded.set(file, {
               rows: info.details.cues.map((c) => [c.time, c.end, c.text]),
@@ -240,11 +243,18 @@ async function scan(s) {
   return { docs, errors, vectors };
 }
 const vision = path.resolve(".local/vision");
+const hasVision = fs.existsSync(vision) || portableOcr;
+const hasBook = fs.existsSync(".local/book") || portableOcr;
 function ocr(bytes) {
   return new Promise((resolve, reject) => {
-    const child = execFile(vision, [], { timeout: 20000 }, (err, stdout) =>
+    const native = fs.existsSync(vision);
+    const child = execFile(
+      native ? vision : process.execPath,
+      native ? [] : ["server/ocr.js"],
+      { timeout: 30000, windowsHide: true },
+      (err, stdout) =>
       err
-        ? reject(Error("无法识别图片，请检查 Vision 环境"))
+        ? reject(Error("无法识别图片，请检查本地 OCR 组件"))
         : resolve(stdout.trim()),
     );
     child.stdin.on("error", () => {});
@@ -300,7 +310,9 @@ http
       // Allow links from other sites to open the app, never its APIs.
       const homeNavigation =
         req.method === "GET" &&
-        (req.url === "/" || req.url === "/index.html") &&
+        (req.url === "/" ||
+          req.url === "/index.html" ||
+          /^\/\?space=[a-z0-9-]+$/.test(req.url)) &&
         req.headers["sec-fetch-mode"] === "navigate" &&
         req.headers["sec-fetch-dest"] === "document";
       if (
@@ -367,7 +379,7 @@ http
           return studioAsset(req, res, dir, query.get("key"));
       }
       if (space && route === "/api/batch" && req.method === "POST") {
-        if (!speech || !fs.existsSync(media)) throw Error("未启用本地整节转写");
+        if (!speech || !hasMedia) throw Error("未启用本地整节转写");
         return await batch(req, res, url, home, space.id);
       }
       if (
@@ -395,6 +407,28 @@ http
           : {};
       if (route === "/api/web-repair" && post)
         return json(await researchConcept(body));
+      if (bridge && body.action === "capabilities")
+        return json(replayCapabilities());
+      // Only a click in the paired extension can create a course from the
+      // platform. The new directory is always inside the local study home.
+      if (bridge && body.action === "syncTerm") {
+        const { course, workspace, source } = body;
+        if (!/^\d{1,30}:\d{1,30}$/.test(source || ""))
+          throw Error("无法识别平台课程编号");
+        const target = courseSpace(spaces, course, workspace, (name) => {
+          const id = randomUUID();
+          return { id, name, root: path.join(home, id) };
+        });
+        semester(home, target, {
+          action: "sync", course, source, ...semesterRange(),
+        });
+        if (!spaces.includes(target)) {
+          dir(target.root);
+          save(registry, [...spaces, target]);
+          spaces.push(target);
+        }
+        return json({ id: target.id });
+      }
       if (bridge && body.action === "offer")
         return json(
           await offer(
@@ -462,14 +496,14 @@ http
           model: assistant.name || "",
           modelBase: assistant.base || "",
           hasKey: !!assistant.key,
-          book: fs.existsSync(".local/book"),
+          book: hasBook,
           osCourse: process.env.OS_COURSE_URL || "",
           speech,
-          batch: speech && fs.existsSync(media),
+          batch: speech && hasMedia,
           timetable: fs.existsSync(".local/timetable"),
           sharing: true,
           relay: relay?.info,
-          vision: fs.existsSync(vision),
+          vision: hasVision,
         });
       }
       const s = spaces.find((x) => x.id === query.get("space"));
@@ -608,7 +642,7 @@ http
         const doc = docs.find(
           (x) => x.id === body.id && x.ext === "pdf" && x.file,
         );
-        if (!doc || !fs.existsSync(".local/book"))
+        if (!doc || !hasBook)
           throw Error("无法识别该文件");
         const source = cache.get(doc.key);
         if (body.page !== undefined) {

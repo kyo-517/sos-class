@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useStudy } from "./main";
 import { Pdf } from "./PdfPage";
+import { MathText } from "./MathFormula";
 import { stamp } from "./replay";
 import {
   displayedSlide,
@@ -62,17 +63,33 @@ export function StudioSlides({
   cachedPage,
 }: Props) {
   const a = useStudy();
-  const doc = a.docs.find((d) => d.ext === "pdf" && d.lecture === lesson.num);
+  const doc = useMemo(() => {
+    if (!lesson.pageKeys)
+      return a.docs.find((d) => d.ext === "pdf" && d.lecture === lesson.num);
+    if (!lesson.pageKeys.length) return undefined;
+    const decks = new Map(a.docs.map((d) => [d.id, d]));
+    const pages = lesson.pageKeys.map((key) => {
+      const [id, i] = key.split(":");
+      return decks.get(id)?.pages[+i];
+    });
+    if (!pages.every((p) => p !== undefined)) return undefined;
+    return { id: lesson.docId, name: "匹配的课件", pages };
+  }, [lesson, a.docs]);
   const timeline = useMemo(
     () => studioTimeline(lesson.slides, doc, lesson.sections),
     [lesson, doc],
   );
   const { index, total, original, frame, page, start, manual, matched } =
     displayedSlide(timeline, time, browse);
-  const source =
-    doc && page
-      ? a.all.find((x) => x.d.id === doc.id && x.i === page - 1)
+  const shownPage = lesson.docId && !manual && !original ? matched : page;
+  const sourceKey =
+    doc && shownPage
+      ? (lesson.pageKeys?.[shownPage - 1] ?? doc.id + ":" + (shownPage - 1))
       : undefined;
+  const source = useMemo(
+    () => (sourceKey ? a.all.find((x) => x.key === sourceKey) : undefined),
+    [a.all, sourceKey],
+  );
   const frameUrl = frame
     ? "/api/frame?space=" + a.id + "&id=" + encodeURIComponent(frame.id)
     : "";
@@ -381,7 +398,13 @@ export function StudioSlides({
           style={{ width: scale + "%", height: scale + "%" }}
         >
           {actualPdf && source ? (
-            <Pdf key={source.d.id} x={source} />
+            source.d.ext === "pdf" ? (
+              <Pdf key={source.d.id} x={source} />
+            ) : (
+              <article className="slideText">
+                <MathText text={source.text} />
+              </article>
+            )
           ) : !frameUrl || frameUrl === broken ? (
             <p>这张画面暂时不可用，可翻到相邻画面。</p>
           ) : (
@@ -395,6 +418,7 @@ export function StudioSlides({
           )}
         </div>
       </div>
+      {mode === "inline" && <div className="inlineCaption">{caption}</div>}
       <div className="slideNav">
         <div className="slideTurn">
           <button
@@ -411,7 +435,12 @@ export function StudioSlides({
           >
             {Array.from({ length: total }, (_, i) => (
               <option value={i} key={i}>
-                {i + 1} / {total}
+                {original && lesson.pageKeys
+                  ? "P" +
+                    (+lesson.pageKeys[i].split(":")[1] + 1) +
+                    " · " +
+                    doc?.pages[i].title
+                  : i + 1 + " / " + total}
                 {!original && !mini
                   ? " · " + clock(timeline.frames[i].time)
                   : ""}
@@ -442,7 +471,9 @@ export function StudioSlides({
               ? "暂无页码匹配"
               : frame && time < frame.time
                 ? "首张预览"
-                : "跟随播放"}
+                : original && lesson.docId
+                  ? "自动匹配"
+                  : "跟随播放"}
           </button>
         )}
         {manual && start != null && !mini && (
@@ -461,11 +492,11 @@ export function StudioSlides({
         {source && !mini && !full && (
           <button
             className="slideLink"
-            title={source.d.name + " · 第 " + page + " 页"}
+            title={source.d.name + " · 第 " + (source.i + 1) + " 页"}
             onClick={() => a.jump(source)}
           >
             <BookOpen size={15} />
-            打开课件 P{page}
+            打开课件 P{source.i + 1}
           </button>
         )}
       </div>
