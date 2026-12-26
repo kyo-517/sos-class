@@ -1,3 +1,4 @@
+import { pdfTitle } from "./pdfOcr.ts";
 import { connects, normalize } from "./retrieve.ts";
 import type { AgentRun, AgentState } from "./agent/types.ts";
 export { rank } from "./retrieve.ts";
@@ -8,7 +9,9 @@ export type Page = {
   concepts?: string[];
   moments?: Moment[];
   bookmarks?: { title: string; depth: number }[];
+  imageHeavy?: boolean;
   ocrDone?: boolean;
+  ocrAt?: number;
   track?: number;
   atMs?: number;
   title: string;
@@ -24,6 +27,8 @@ export type Page = {
 };
 export type Doc = {
   recording?: boolean;
+  studioAudio?: string;
+  frames?: { time: number; image: string }[];
   subtitled?: boolean;
   mediaExt?: string;
   room?: string;
@@ -58,6 +63,7 @@ export type Mark = {
   due?: number;
   strokes?: Stroke[];
   ocr?: string;
+  ocrAt?: number;
   question?: string;
   answer?: string;
   formula?: string[];
@@ -67,6 +73,7 @@ export type Mark = {
   cardAt?: number;
 };
 export type Message = {
+  fullReplay?: boolean;
   follow?: boolean;
   retrieval?: string;
   outline?: import("./context.ts").Branch[];
@@ -149,7 +156,7 @@ export function items(docs: Doc[], state: State): Item[] {
         m,
         seen: !!state.progress[d.id]?.seen.includes(i),
         text: m.ocr || p.text,
-        title: m.title || m.ocr?.split("\n")[0].slice(0, 50) || p.title,
+        title: m.title || (m.ocr && pdfTitle(m.ocr)) || p.title,
         answer: m.answer || m.ocr || p.answer,
         question: m.question || p.question,
         formula: m.formula ?? p.formula,

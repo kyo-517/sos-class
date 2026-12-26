@@ -1,3 +1,4 @@
+import { quizOptionsFromText, scopeLabel } from "./quizScope.ts";
 import type { Item, State } from "../core.ts";
 import { applyMemoryCommand, learningProfile } from "./memory.ts";
 import { buildCourseFramework, frameworkRevision } from "./framework.ts";
@@ -10,6 +11,7 @@ export type ToolContext = {
   all: Item[];
   state: State;
   current?: Item;
+  selection?: import("./types.ts").QuizOptions;
   input?: string;
   now?: number;
 };
@@ -130,27 +132,19 @@ export const agentTools: Record<string, ToolDefinition> = {
   generate_quiz: {
     name: "generate_quiz",
     label: "生成针对性模拟题",
-    description:
-      "优先根据已保存的课堂考情线索和当前复习进度生成模拟题，进入逐题对答。",
-    run: ({ all, state, input, now }) => {
-      const count = Number(input?.match(/(\d+)\s*道/)?.[1] || 5);
-      const topic = input
-        ?.match(/(?:考考我|测试我|模拟测验|出题)(?:关于|针对)?(.+)$/)?.[1]
-        ?.trim();
-      const quiz = buildQuiz(all, state, {
-        count,
-        topic:
-          topic && topic.length <= 30 && !/模拟题|练习题|测验/.test(topic)
-            ? topic
-            : "",
-      });
+    description: "按课件章节、题量或课堂重点生成模拟题，进入逐题对答。",
+    run: ({ all, state, input, current, selection }) => {
+      const quiz = buildQuiz(
+        all,
+        state,
+        quizOptionsFromText(all, state, input || "", current, selection),
+      );
       return {
         quiz,
-        state: {
-          ...state,
-          agent: { ...state.agent, quiz },
-        },
-        detail: `${quiz.questions.length} 道题 · 来自考情线索与复习资料`,
+        state: quiz.questions.length
+          ? { ...state, agent: { ...state.agent, quiz } }
+          : state,
+        detail: `${quiz.questions.length} 道题 · ${scopeLabel(quiz.options)}`,
       };
     },
   },

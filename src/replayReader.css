@@ -1,0 +1,137 @@
+.replayReader {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid #dce4f4;
+  background: white;
+}
+.replayReader audio,
+.replayReader video {
+  display: block;
+  width: 100%;
+  margin: 0 auto 8px;
+}
+.replayReader video {
+  max-height: 52dvh;
+  background: #111827;
+  border-radius: 9px;
+}
+.replayControls,
+.replayMovies,
+.replayFollow,
+.replayMovies summary,
+.replayMovies a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.replayControls {
+  gap: 8px 12px;
+  font-size: 13px;
+  color: #536385;
+}
+.replayControls button,
+.replayMovies summary,
+.replayMovies a,
+.replayMovies label {
+  color: #3549ba;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+  margin: 0;
+}
+.replayFollow {
+  font-weight: 600;
+  cursor: pointer;
+  color: #35446c;
+  min-height: 30px;
+}
+.replayFollow input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  margin: 0;
+}
+.replayControls .replayPage {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  max-width: min(100%, 340px);
+}
+.replayMovies {
+  margin-left: auto;
+  gap: 14px;
+}
+.replayMovies details[open] {
+  position: relative;
+}
+.replayMovies details[open] > div {
+  position: absolute;
+  right: 0;
+  top: 28px;
+  z-index: 6;
+  width: min(330px, 80vw);
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #d9e1f4;
+  border-radius: 12px;
+  box-shadow: 0 10px 42px #1c2c5426;
+}
+.replayMovies details p {
+  color: #526183;
+  line-height: 1.7;
+  margin-bottom: 10px;
+}
+.replayMovies details a {
+  display: inline;
+}
+.replayMovies label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #eef1ff;
+  margin-right: 12px;
+}
+.replayMovies label:focus-within {
+  outline: 2px solid var(--blue);
+}
+.replayMovies input {
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+}
+.replayReader [role="alert"] {
+  color: #9a3740;
+}
+.replayReader + .reader .sheet .original,
+.replayReader + .reader .sheet canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.replayReader + .reader article.lessonPage {
+  padding: 4%;
+}
+.replayReader + .reader article.lessonPage p {
+  color: #344768;
+  font-size: 16px;
+  line-height: 1.85;
+}
+@media (max-width: 720px) {
+  .replayReader {
+    padding: 8px;
+  }
+  .replayMovies {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .readerHead:has(+ .replayReader) {
+    flex-wrap: wrap;
+  }
+}

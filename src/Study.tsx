@@ -2,8 +2,7 @@ import { KnowledgeReading } from "./KnowledgeReading";
 import { practiceLinks } from "./practice";
 import { NodeResources } from "./NodeResources";
 import { mastery } from "./nodeStudy";
-import { PracticeLinks } from "./PracticeLinks";
-import { stamp, readTime, replayLink, replaySource } from "./replay";
+import { useReplayReader } from "./ReplayReader";
 import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -40,16 +39,9 @@ import {
 } from "./agent/knowledge";
 import { headings, omitted, atPage, role, isScope } from "./exam";
 import { useStudy } from "./main";
+import { mergePdfText } from "./pdfOcr";
 import { ListenHere } from "./Studio";
-import {
-  api,
-  linked,
-  wrong,
-  review,
-  reviewCard,
-  type Item,
-  type Stroke,
-} from "./core";
+import { api, linked, review, type Item, type Stroke } from "./core";
 
 function Pdf({ x }: { x: Item }) {
   const a = useStudy(),
@@ -75,8 +67,13 @@ function Pdf({ x }: { x: Item }) {
         disableAutoFetch: true,
         rangeChunkSize: 262144,
       });
+      // A quick return to practice can unmount the reader while PDF.js
+      // is parsing its header. Let initialization settle before teardown.
       stop = () => {
-        void job.destroy();
+        const release = () => job.destroy();
+        void job.promise
+          .then(release, release)
+          .catch((e) => console.warn("关闭课件失败", e));
       };
       const result = await job.promise;
       if (!disposed) loaded(result);
@@ -175,13 +172,14 @@ export function Reader() {
   const [tool, choose] = useState(""),
     [visible, toggle] = useState(true),
     [stroke, set] = useState<Stroke>();
+  const replay = useReplayReader(x, !!tool);
   const page = useRef<HTMLDivElement>(null),
     viewport = useRef<HTMLDivElement>(null),
     toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     set(undefined);
     viewport.current?.scrollTo({ top: 0, left: 0 });
-  }, [x?.key]);
+  }, [x?.key, replay.image]);
   useEffect(() => {
     const target = a.returnTo;
     if (target?.view !== 6 || !target.reader) return;
@@ -245,12 +243,14 @@ export function Reader() {
         a.modal ||
         (a.drawer && matchMedia("(max-width: 999px)").matches) ||
         !x ||
-        /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)
+        /INPUT|TEXTAREA|SELECT|AUDIO|VIDEO/.test(
+          (e.target as HTMLElement).tagName,
+        )
       )
         return;
       const i =
         x.i + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0);
-      if (i !== x.i && x.d.pages[i]) a.open(x.d, i);
+      if (i !== x.i && x.d.pages[i]) replay.turn(i);
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -303,9 +303,6 @@ export function Reader() {
   const previous =
     isScope(role(d, a.state)) &&
     a.all.find((t) => t.key === a.state.trail?.[1] && t.d !== d);
-  const Recording = ["mp4", "mov", "m4v"].includes(d.mediaExt || "")
-    ? "video"
-    : "audio";
   const source = a.all.find((t) => isScope(role(t.d, a.state)));
   const jumpKey = (k: string) => {
     const page = a.all.find((t) => t.key === k);
@@ -324,7 +321,11 @@ export function Reader() {
     try {
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r));
       const { text } = await api("ocr?space=" + a.id, blob);
-      if (text) a.mark(x.key, { ocr: text });
+      if (text)
+        a.mark(x.key, {
+          ocr: mergePdfText(d.pages[i].text, text),
+          ocrAt: Date.now(),
+        });
       else a.fail("未识别到文字");
     } catch (e: any) {
       a.fail(e.message);
@@ -349,48 +350,14 @@ export function Reader() {
             返回第 {previous.i + 1} 页
           </button>
         )}
-        <ListenHere x={x} />
-        {replaySource(d.room) && (
-          <a
-            className="btn soft"
-            href={replayLink(d.room, a.cueTime ?? readTime(x.stamp || "0"))}
-            title={
-              d.room.endsWith(".mp4")
-                ? "课程专站 · 需校园网或 VPN"
-                : "学校平台 · 登录并启用 SOS Class 扩展可自动定位"
-            }
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            学校回放 ·{" "}
-            {stamp(a.cueTime ?? readTime(x.stamp || "0")).slice(0, 8)}
-          </a>
+        {d.ext !== "lesson" && <ListenHere x={x} />}
+        {replay.image && replay.source && (
+          <button className="btn soft" onClick={() => a.jump(replay.source!)}>
+            相关课件
+          </button>
         )}
-        {(d.recording || d.compact) &&
-          x.sourceKey &&
-          a.state.trail?.[1] !== x.sourceKey && (
-            <button className="btn soft" onClick={() => jumpKey(x.sourceKey!)}>
-              相关课件
-            </button>
-          )}
       </div>
-      {d.recording && (
-        <Recording
-          aria-label="老师讲解"
-          style={{ width: "100%", marginBottom: 12 }}
-          controls
-          preload="metadata"
-          key={x.key + "-" + a.cueTime}
-          src={
-            "/api/recording?space=" +
-            a.id +
-            "&id=" +
-            d.id +
-            "#t=" +
-            (a.cueTime ?? readTime(x.stamp || "0")) / 1000
-          }
-        />
-      )}
+      {replay.controls}
       <div className="reader">
         <div
           className="panel toolbar readerToolbar row"
@@ -400,7 +367,7 @@ export function Reader() {
           <button
             aria-label="上一页"
             disabled={!i}
-            onClick={() => a.open(d, i - 1)}
+            onClick={() => replay.turn(i - 1)}
           >
             <ChevronLeft />
           </button>
@@ -409,7 +376,7 @@ export function Reader() {
             aria-label="页码与页面标题"
             title="按页码或标题跳转"
             value={i}
-            onChange={(e) => a.open(d, +e.target.value)}
+            onChange={(e) => replay.turn(+e.target.value)}
           >
             {d.pages.map((p, n) => (
               <option value={n} key={n}>
@@ -421,7 +388,7 @@ export function Reader() {
           <button
             aria-label="下一页"
             disabled={i + 1 >= d.pages.length}
-            onClick={() => a.open(d, i + 1)}
+            onClick={() => replay.turn(i + 1)}
           >
             <ChevronRight />
           </button>
@@ -544,25 +511,36 @@ export function Reader() {
                 src={"/api/file?space=" + a.id + "&id=" + d.id}
               />
             ) : d.ext === "lesson" ? (
-              <article className="lessonPage">
-                <small>{x.stamp || "课堂回放"}</small>
-                <h1>{x.title}</h1>
-                {x.image ? (
-                  <img
-                    src={"/api/frame?space=" + a.id + "&id=" + x.image}
-                    alt="这一段对应的课堂课件画面"
-                  />
-                ) : (
-                  <div className="slideMissing" role="status">
-                    <EyeOff size={30} />
-                    <b>这一段没有可用的课件画面</b>
-                    <p>
-                      当时可能没有切页，或自动截取没有找到清晰稳定的画面。
-                      课堂文字稿保留在下方，也可以直接回听原声。
-                    </p>
-                  </div>
-                )}
-              </article>
+              replay.image ? (
+                <img
+                  key={replay.image}
+                  className="original"
+                  src={"/api/frame?space=" + a.id + "&id=" + replay.image}
+                  onError={replay.imageError}
+                  alt="这一段对应的课堂课件画面"
+                />
+              ) : replay.source?.d.ext === "pdf" ? (
+                <Pdf key={replay.source.d.id} x={replay.source} />
+              ) : (
+                <article className="lessonPage">
+                  <small>{x.stamp || "课堂回放"}</small>
+                  <h1>{replay.source?.title || x.title}</h1>
+                  {replay.source ? (
+                    <MathText text={replay.source.text} />
+                  ) : x.transcript ? (
+                    <>
+                      <small>本段暂无匹配课件，显示课堂文字稿</small>
+                      <p>{x.transcript}</p>
+                    </>
+                  ) : (
+                    <div className="slideMissing" role="status">
+                      <EyeOff size={30} />
+                      <b>本段暂无课堂截图或关联课件</b>
+                      <p>可在上方打开原回放或选择同一节的本地视频。</p>
+                    </div>
+                  )}
+                </article>
+              )
             ) : (
               <article>
                 <small>{x.stamp || d.course}</small>
@@ -611,16 +589,18 @@ export function Reader() {
             )}
           </div>
         </div>
-        {d.ext === "lesson" && x.transcript && (
-          <details
-            className="panel transcript"
-            key={"transcript-" + x.key}
-            open={!x.image}
-          >
-            <summary>课堂文字稿 · 自动转写</summary>
-            <p>{x.transcript}</p>
-          </details>
-        )}
+        {d.ext === "lesson" &&
+          (replay.image || replay.source) &&
+          x.transcript && (
+            <details
+              className="panel transcript"
+              key={"transcript-" + x.key}
+              open={!replay.image}
+            >
+              <summary>课堂文字稿 · 自动转写</summary>
+              <p>{x.transcript}</p>
+            </details>
+          )}
         <section id="page-study-card" className="panel prose studyPanel">
           <div className="row between studyPanelHead">
             <div>
@@ -713,7 +693,7 @@ export function Reader() {
                 </div>
                 <button
                   className="btn primary"
-                  onClick={() => a.open(d, nextPart.i)}
+                  onClick={() => replay.turn(nextPart.i)}
                 >
                   下一部分
                   <ArrowRight size={16} />
@@ -734,199 +714,6 @@ export function Reader() {
         </section>
         <PageNotes key={"page-notes-" + x.key} x={x} />
       </div>
-    </>
-  );
-}
-function Tabs({
-  list,
-  value,
-  set,
-}: {
-  list: string[];
-  value: string;
-  set: (s: string) => void;
-}) {
-  return (
-    <div className="row tabs">
-      {list.map((t) => (
-        <button
-          className={value === t ? "active" : ""}
-          key={t}
-          onClick={() => set(t)}
-        >
-          {t}
-        </button>
-      ))}
-    </div>
-  );
-}
-export function Review() {
-  const a = useStudy(),
-    saved = a.practiceStart,
-    initial = saved?.view === 2 ? saved : undefined,
-    [flip, show] = useState(initial?.flip ?? false),
-    [done, set] = useState<string[]>(initial?.done ?? []),
-    [doc, filter] = useState(initial?.doc ?? ""),
-    [pin, setPin] = useState(initial?.key),
-    scope = initial?.scope;
-  const scopedNode =
-    scope &&
-    a.state.agent?.knowledge?.nodes.find((n) => n.id === initial?.nodeId);
-  const mode = a.reviewMode,
-    queue = (mode === "到期复习" ? a.today : a.deck).filter(
-      (x) =>
-        reviewCard(x) &&
-        x.answer &&
-        (!scope || scope.includes(x.key)) &&
-        !done.includes(x.key) &&
-        (mode !== "错题" || wrong(x)) &&
-        (!doc ||
-          x.d.id === doc ||
-          x.card?.refs.some((k) => k.startsWith(doc + ":"))),
-    );
-  // Opening a page updates seen status and can reorder today's queue.
-  const pinned =
-    pin &&
-    a.deck.find((item) => item.key === pin && item.answer && reviewCard(item));
-  const x = pinned || queue[0];
-  useLayoutEffect(() => {
-    a.practice.current = {
-      view: 2,
-      flip,
-      done,
-      doc,
-      key: x?.key,
-      scope,
-      nodeId: scopedNode?.id,
-    };
-  });
-  function grade(pass: boolean) {
-    a.update((s) => ({
-      ...s,
-      marks: { ...s.marks, [x.key]: review(x.m, pass) },
-      events: [
-        ...s.events,
-        { type: "review", at: Date.now(), fresh: !x.m.due && !x.m.wrong },
-      ],
-    }));
-    setPin(undefined);
-    show(false);
-    set([...done, x.key]);
-  }
-  return (
-    <>
-      {scope ? (
-        <div className="row wrap between">
-          <b>{scopedNode?.title} · 专项闪卡</b>
-          <button className="btn soft" onClick={a.back}>
-            返回知识图谱
-          </button>
-        </div>
-      ) : (
-        <>
-          <Tabs
-            list={["到期复习", "全部卡片", "错题"]}
-            value={mode}
-            set={(v) => {
-              setPin(undefined);
-              show(false);
-              set([]);
-              a.setReviewMode(v);
-            }}
-          />
-          <div className="row wrap between">
-            <select
-              value={doc}
-              onChange={(e) => {
-                filter(e.target.value);
-                setPin(undefined);
-                show(false);
-                set([]);
-              }}
-            >
-              <option value="">所有课件</option>
-              {a.docs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <small>
-              每日新增最多 {a.state.studio?.goal ?? 12} 张 ·
-              优先复习到期卡和已读内容 · 字幕与逐字稿不自动生成闪卡
-            </small>
-          </div>
-        </>
-      )}
-      <section className="panel flash">
-        {!x ? (
-          <>
-            <h2>{scope ? "本知识点的闪卡已复习完" : "本轮暂无待复习卡片"}</h2>
-            <button
-              className="btn soft"
-              onClick={() => {
-                set([]);
-                a.setReviewMode("全部卡片");
-              }}
-            >
-              {scope ? "再练本知识点" : "复习全部卡片"}
-            </button>
-          </>
-        ) : (
-          <>
-            <div className="row between">
-              <small>
-                {x.d.course}
-                {x.card && " · " + x.card.angle}
-              </small>
-              <small>
-                本轮剩余{" "}
-                {queue.length +
-                  Number(pinned && !queue.includes(pinned) ? 1 : 0)}{" "}
-                张
-              </small>
-            </div>
-            <div className="face" onClick={() => show(!flip)}>
-              <small>{flip ? "参考答案" : "回忆概念"}</small>
-              <h2>
-                <MathText text={flip ? x.answer : x.question} />
-              </h2>
-            </div>
-            {flip ? (
-              <div className="row center">
-                <button className="btn" onClick={() => grade(false)}>
-                  <X size={15} />
-                  没记住 · 10 分钟
-                </button>
-                <button className="btn primary" onClick={() => grade(true)}>
-                  <Check size={15} />
-                  记住了 · {[1, 3, 7, 14, 30][Math.min(x.m.level || 0, 4)]} 天
-                </button>
-              </div>
-            ) : (
-              <button className="btn primary" onClick={() => show(true)}>
-                翻转卡片
-              </button>
-            )}
-            {flip && x.card?.quote && (
-              <blockquote className="cardEvidence">
-                课件原文 · {x.card.quote}
-              </blockquote>
-            )}
-            <ListenHere x={a.all.find((y) => y.key === x.card?.refs[0]) || x} />
-            <PracticeLinks
-              key={x.key}
-              folded={!flip}
-              task={{
-                nodeId: scopedNode?.id || x.card?.nodeId,
-                topic: x.title,
-                question: x.question,
-                refs: x.card?.refs || [x.key],
-              }}
-            />
-          </>
-        )}
-      </section>
     </>
   );
 }

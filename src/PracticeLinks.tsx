@@ -20,11 +20,42 @@ export function PracticeLinks({
     () => practiceLinks(a.all, graph?.nodes || [], task),
     [a.all, graph, task],
   );
+  const pages = [...links.sources, ...links.related].filter(
+    (x) => !x.stamp && ["pdf", "pptx", "md", "docx", "txt"].includes(x.d.ext),
+  );
+  const canExtend =
+    !!graph?.nodes.length && !links.nodes.length && !!pages.length;
   function locate(id?: string) {
     if (!graph?.nodes.length) {
       const local = buildKnowledgeGraph(a.all, a.state);
       a.update((s) => ({ ...s, agent: { ...s.agent, knowledge: local } }));
       id = practiceLinks(a.all, local.nodes, task).nodes[0]?.id;
+    } else if (canExtend) {
+      // A full graph may have reached its concept limit before this lecture.
+      // Add only nodes grounded in the linked pages, preserving existing edits.
+      const local = buildKnowledgeGraph(pages, a.state);
+      const known = new Set(graph.nodes.map((n) => n.id));
+      const extra = local.nodes.filter(
+        (n) =>
+          !known.has(n.id) &&
+          n.refs.some((k) => pages.some((p) => p.key === k)),
+      );
+      const added = new Set(extra.map((n) => n.id));
+      const edges = local.edges.filter(
+        (e) =>
+          (added.has(e.from) || added.has(e.to)) &&
+          (known.has(e.from) || added.has(e.from)) &&
+          (known.has(e.to) || added.has(e.to)),
+      );
+      if (extra.length) {
+        const knowledge = {
+          ...graph,
+          nodes: [...graph.nodes, ...extra],
+          edges: [...graph.edges, ...edges],
+        };
+        a.update((s) => ({ ...s, agent: { ...s.agent, knowledge } }));
+      }
+      id = local.nodes.find((n) => known.has(n.id) || added.has(n.id))?.id;
     }
     a.setFocus(id ? "knowledge:" + id : "search:" + task.topic);
     a.go(3);
@@ -53,7 +84,11 @@ export function PracticeLinks({
         ) : (
           <button onClick={() => locate()}>
             <Network size={14} />
-            {graph?.nodes.length ? "在知识图谱中搜索" : "搭建本地知识图谱"}
+            {canExtend
+              ? "从关联课件补充知识图谱"
+              : graph?.nodes.length
+                ? "在知识图谱中搜索"
+                : "搭建本地知识图谱"}
           </button>
         )}
       </div>

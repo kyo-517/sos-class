@@ -10,15 +10,26 @@ import { MathText } from "./MathFormula";
 import { useLayoutEffect, useState } from "react";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Lightbulb,
-  Play,
   RotateCcw,
   Send,
   SkipForward,
-  X,
+  SlidersHorizontal,
 } from "lucide-react";
 import { answerQuiz, buildQuiz } from "./agent/tutor";
+import { scopeLabel } from "./agent/quizScope";
+import {
+  deferQuestion,
+  nextPending,
+  quizStatus,
+  visitQuestion,
+} from "./agent/quizNavigation";
+import type { QuizSession } from "./agent/types";
 import { useStudy } from "./main";
+import { QuizSetup } from "./QuizSetup";
+import "./quiz.css";
 
 const typeLabel = {
   choice: "选择题",
@@ -27,46 +38,56 @@ const typeLabel = {
   calculation: "计算题",
 };
 
-function feedbackOnly(reply: string) {
-  const cut = reply.indexOf("\n\n---\n\n");
-  return cut >= 0 ? reply.slice(0, cut) : reply;
-}
-
 export function QuizView() {
   const a = useStudy(),
-    saved = a.practiceStart,
-    nodeId = saved?.view === 9 ? saved.nodeId : undefined,
-    node = nodeId
-      ? a.state.agent?.knowledge?.nodes.find((x) => x.id === nodeId)
-      : undefined,
-    quiz = nodeId ? a.state.agent?.nodeQuizzes?.[nodeId] : a.state.agent?.quiz,
-    question =
-      quiz?.status === "answering" ? quiz.questions[quiz.index] : undefined,
-    initial =
-      saved?.view === 9 &&
-      saved.session === quiz?.id &&
-      saved.index === quiz.index
-        ? saved
-        : undefined,
-    [answer, setAnswer] = useState(initial?.answer ?? ""),
-    [feedback, setFeedback] = useState(initial?.feedback ?? ""),
-    [hint, setHint] = useState(initial?.hint ?? "");
+    saved = a.practiceStart;
+  const nodeId = saved?.view === 9 ? saved.nodeId : undefined;
+  const node = nodeId
+    ? a.state.agent?.knowledge?.nodes.find((x) => x.id === nodeId)
+    : undefined;
+  const quiz = nodeId
+    ? a.state.agent?.nodeQuizzes?.[nodeId]
+    : a.state.agent?.quiz;
+  const restored =
+    saved?.view === 9 && saved.session === (quiz?.id || "") ? saved : undefined;
+  const [setup, configure] = useState(!!restored?.setup);
   useLayoutEffect(() => {
-    if (quiz)
+    if (quiz && !setup && quiz.questions.length)
       a.practice.current = {
         view: 9,
         nodeId,
         session: quiz.id,
         index: quiz.index,
-        answer,
-        feedback,
-        hint,
+        setup,
       };
   });
-  const multiple =
-    question?.type === "choice" &&
-    new Set(question.answer.match(/[A-H]/g) || []).size > 1;
-  function start(count = 5) {
+  function save(next: QuizSession, graded = false) {
+    a.update((s) => {
+      const current = nodeId ? s.agent?.nodeQuizzes?.[nodeId] : s.agent?.quiz;
+      if (current !== quiz) return s;
+      if (nodeId) {
+        if (graded) return commitNodeQuiz(s, nodeId, next);
+        return {
+          ...s,
+          agent: {
+            ...s.agent,
+            nodeQuizzes: { ...s.agent?.nodeQuizzes, [nodeId]: next },
+          },
+        };
+      }
+      return { ...s, agent: { ...s.agent, quiz: next } };
+    });
+  }
+  function start(next: QuizSession) {
+    if (!next.questions.length) {
+      configure(true);
+      return;
+    }
+    save(next);
+    configure(false);
+    window.scrollTo(0, 0);
+  }
+  function restart() {
     if (node) {
       const questions = nodeQuestions(
         node,
@@ -77,40 +98,18 @@ export function QuizView() {
         return;
       }
       a.update((s) => startNodeQuiz(s, node.id, questions));
-    } else {
-      const next = buildQuiz(a.all, a.state, { count });
-      a.update((state) => ({
-        ...state,
-        agent: { ...state.agent, quiz: next },
-      }));
-    }
-    setAnswer("");
-    setFeedback("");
-    setHint("");
+    } else if (quiz?.questions.some((q) => q.quote)) {
+      configure(true);
+    } else
+      start(
+        buildQuiz(
+          a.all,
+          a.state,
+          quiz?.options || { count: quiz?.questions.length },
+        ),
+      );
+    window.scrollTo(0, 0);
   }
-  function apply(reply: string) {
-    const result = answerQuiz(quiz!, reply);
-    if (result.session === quiz) {
-      setHint(result.reply);
-      return;
-    }
-    a.update((state) =>
-      nodeId
-        ? commitNodeQuiz(state, nodeId, result.session)
-        : {
-            ...state,
-            agent: { ...state.agent, quiz: result.session },
-          },
-    );
-    setFeedback(result.finished ? result.reply : feedbackOnly(result.reply));
-    setHint("");
-    setAnswer("");
-  }
-  function submit() {
-    if (!quiz || !answer.trim()) return;
-    apply(answer);
-  }
-
   if (nodeId && (!node || !quiz))
     return (
       <section className="panel">
@@ -120,122 +119,125 @@ export function QuizView() {
         </button>
       </section>
     );
-  const mark = node && a.state.agent?.knowledgeProgress?.[node.id];
-  const sessionHeader = node && quiz && (
-    <div className="nodeSession" aria-live="polite">
+  if (!quiz || !quiz.questions.length || setup)
+    return (
+      <QuizSetup
+        initial={restored?.selection || quiz?.options}
+        onStart={start}
+        onCancel={quiz?.questions.length ? () => configure(false) : undefined}
+      />
+    );
+  const done = quiz.answers.filter((row) => !row.skipped).length,
+    correct = quiz.answers.filter((row) => row.correct).length;
+  const total = quiz.questions.length;
+  const pending = nextPending(quiz);
+  const change = !node && (
+    <button
+      className="btn soft"
+      onClick={() => {
+        configure(true);
+        window.scrollTo(0, 0);
+      }}
+    >
+      <SlidersHorizontal size={15} />
+      选择范围与题量
+    </button>
+  );
+  const title = node ? node.title : scopeLabel(quiz.options);
+  const nodeHeader = node && (
+    <div className="nodeSession">
       <div>
         <b>专项练习 · {node.title}</b>
-        <strong>{mastery(mark)}</strong>
-        <small>
-          {quiz.answers.length > 0 && (
-            <>
-              本轮答对 {quiz.answers.filter((row) => row.correct).length}/
-              {quiz.answers.length} 题 ·{" "}
-            </>
-          )}
-          答对提升一级，达到两级即已掌握。答错或跳过后 10 分钟再练。
-        </small>
+        <strong>{mastery(a.state.agent?.knowledgeProgress?.[node.id])}</strong>
+        <small>提交后更新掌握程度，暂时跳过不计分。</small>
       </div>
       <button className="btn soft" onClick={a.back}>
         返回知识图谱
       </button>
     </div>
   );
-  if (!quiz)
-    return (
-      <section className="quizLanding">
-        <div className="quizLandingIcon">
-          <Play size={28} />
-        </div>
-        <span className="eyebrow">专用模拟作答</span>
-        <h2>不看答案，先独立作答</h2>
-        <p>
-          优先使用你在“考试重点”中保存的课堂线索出题，再结合当前课件和错题。
-          本页即时判分，不调用右侧助手。
-        </p>
-        <div className="row wrap quizStartButtons">
-          <button className="btn primary" onClick={() => start(5)}>
-            生成5道模拟题
-          </button>
-          <button className="btn soft" onClick={() => start(3)}>
-            快速练3道
-          </button>
-          <button className="btn soft" onClick={() => start(8)}>
-            强化练8道
-          </button>
-        </div>
-      </section>
-    );
-
-  if (!quiz.questions.length)
-    return (
-      <section className="quizLanding">
-        <h2>暂无可用的模拟题</h2>
-        <p>
-          没有找到足够可靠且互不重复的题目。可在课件中编辑自测题，或从知识图谱的闪卡页补充进阶题。
-        </p>
-        <div className="row wrap quizStartButtons">
-          <button className="btn soft" onClick={() => a.go(3)}>
-            查看知识图谱
-          </button>
-          <button className="btn primary" onClick={() => start()}>
-            重新组题
-          </button>
-        </div>
-      </section>
-    );
-  if (quiz.status === "finished" && !question)
+  function visit(i: number) {
+    if (!quiz) return;
+    save(visitQuestion(quiz, i));
+    window.scrollTo(0, 0);
+  }
+  if (quiz.status === "finished")
     return (
       <>
-        {sessionHeader}
+        {nodeHeader}
         <section className="quizFinished">
           <div className="quizFinishedHead">
             <div>
-              <span className="eyebrow">本轮报告</span>
-              <h2>模拟作答完成</h2>
+              <span className="eyebrow">本轮报告 · {title}</span>
+              <h2>
+                答对 {correct} 题 · 待复习 {done - correct} 题 · 未答{" "}
+                {total - done} 题
+              </h2>
             </div>
-            <button
-              className="btn primary"
-              onClick={() => start(quiz.questions.length)}
-            >
-              <RotateCcw size={15} /> {node ? "再练本知识点" : "再生成一组"}
-            </button>
+            <div className="row wrap">
+              {pending !== undefined && (
+                <button className="btn soft" onClick={() => visit(pending)}>
+                  继续补答
+                </button>
+              )}
+              {change}
+              <button className="btn primary" onClick={restart}>
+                <RotateCcw size={15} />
+                {node
+                  ? "再练本知识点"
+                  : quiz.questions.some((q) => q.quote)
+                    ? "重新组题"
+                    : "同范围换一组"}
+              </button>
+            </div>
           </div>
           <div className="quizResultList">
-            {quiz.questions.map((item, index) => {
+            {quiz.questions.map((item, i) => {
               const row = quiz.answers.find((x) => x.questionId === item.id);
-              const percent = Math.round((row?.score || 0) * 100);
+              const answered = row && !row.skipped;
               return (
                 <article
                   key={item.id}
-                  className={row?.correct ? "correct" : "wrong"}
+                  className={
+                    answered
+                      ? row.correct
+                        ? "correct"
+                        : "wrong"
+                      : "unanswered"
+                  }
                 >
                   <div className="row between">
                     <small>
-                      第 {index + 1} 题 · {typeLabel[item.type]}
-                      {item.angle && " · " + item.angle}
+                      第 {i + 1} 题 · {typeLabel[item.type]} ·{" "}
+                      {quizStatus(quiz, i)}
                     </small>
-                    <b>
-                      {!row ? "未作答" : row.skipped ? "已跳过" : percent + "%"}
-                    </b>
+                    <button className="btn soft" onClick={() => visit(i)}>
+                      {answered ? "回看本题" : "去补答"}
+                      <ChevronRight size={14} />
+                    </button>
                   </div>
                   <h3>
                     <MathText text={item.question} />
                   </h3>
-                  <p>
-                    <b>你的作答：</b>
-                    <MathText text={row?.text || "未作答"} />
-                  </p>
-                  {row && <p>{row.feedback}</p>}
-                  {!row?.correct && (
-                    <div className="quizReferenceAnswer">
-                      <b>参考作答</b>
+                  {answered && (
+                    <>
                       <p>
-                        <MathText text={item.answer} />
+                        <b>你的作答　</b>
+                        <MathText text={row.text} />
                       </p>
-                    </div>
+                      <p>{row.feedback}</p>
+                    </>
                   )}
-                  <PracticeLinks task={item} folded={!!row?.correct} />
+                  <details
+                    className="quizReferenceAnswer"
+                    open={!!answered && !row.correct}
+                  >
+                    <summary>参考答案</summary>
+                    <p>
+                      <MathText text={item.answer} />
+                    </p>
+                  </details>
+                  <PracticeLinks task={item} folded />
                 </article>
               );
             })}
@@ -243,99 +245,232 @@ export function QuizView() {
         </section>
       </>
     );
-
-  if (!question) return null;
-  const options =
-    question.options ||
-    (question.type === "true_false" ? ["正确", "错误"] : []);
-  function choose(option: string) {
-    const letter = option.match(/^[A-H]/)?.[0] || option;
-    if (!multiple) {
-      setAnswer(letter);
-      return;
-    }
-    const chosen = new Set(answer.match(/[A-H]/g) || []);
-    if (chosen.has(letter)) chosen.delete(letter);
-    else chosen.add(letter);
-    setAnswer([...chosen].sort().join(""));
-  }
+  const index = quiz.index;
   return (
     <>
-      {sessionHeader}
-      <section className="quizWorkspace">
-        <header className="quizProgressHead">
-          <div>
-            <span>
-              第 {quiz.index + 1} / {quiz.questions.length} 题
-            </span>
-            <progress value={quiz.index} max={quiz.questions.length} />
-          </div>
-          <button className="quizExit" onClick={() => apply("退出模拟")}>
-            <X size={14} /> 退出模拟
-          </button>
-        </header>
-
-        {feedback && quiz.index > 0 && (
-          <div className="quizFeedback">
-            <b>
-              第 {quiz.index} 题反馈 · {quiz.questions[quiz.index - 1].topic}
-            </b>
-            <p>
-              <MathText text={feedback.replaceAll("**", "")} />
-            </p>
-            <PracticeLinks folded task={quiz.questions[quiz.index - 1]} />
-          </div>
-        )}
-        <article className="quizQuestionCard">
-          <div className="row between wrap">
-            <span className="quizType">
-              {typeLabel[question.type]}
-              {question.angle && " · " + question.angle}
-            </span>
-          </div>
-          <h2>
-            <MathText text={question.question} />
-          </h2>
-          {!!options.length && (
-            <div className="quizOptions">
-              {options.map((option) => {
-                const key = option.match(/^[A-H]/)?.[0] || option;
-                const selected = answer.includes(key);
+      {nodeHeader}
+      <div className="quizFrame">
+        <section className="quizWorkspace">
+          <div className="quizToolbar">
+            {quiz.options?.count && quiz.options.count > total && (
+              <small>
+                本轮请求 {quiz.options.count} 题，范围内核对去重后保留 {total}{" "}
+                题。
+              </small>
+            )}
+            <div className="quizTop">
+              <div className="quizSummary">
+                <b title={title}>{title}</b>
+                <span>
+                  已答 {done} / {total} 题
+                </span>
+                <progress value={done} max={total} />
+              </div>
+              <div className="row wrap">
+                {change}
+                <button
+                  className="btn soft"
+                  onClick={() =>
+                    save({ ...quiz, status: "finished", updatedAt: Date.now() })
+                  }
+                >
+                  {done === total ? "查看报告" : "结束本轮"}
+                </button>
+              </div>
+            </div>
+            <div
+              role="navigation"
+              className="quizNumbers"
+              aria-label="题号导航"
+            >
+              {quiz.questions.map((q, i) => {
+                const status = quizStatus(quiz, i);
                 return (
                   <button
-                    key={option}
-                    className={selected ? "selected" : ""}
-                    onClick={() => choose(option)}
+                    key={q.id}
+                    data-status={status}
+                    aria-current={i === index ? "step" : undefined}
+                    title={status}
+                    aria-label={`第 ${i + 1} 题，${status}`}
+                    onClick={() => visit(i)}
                   >
-                    <i>{selected ? <Check size={14} /> : null}</i>
-                    <span>{option}</span>
+                    {i + 1}
                   </button>
                 );
               })}
+              <span className="quizLegend">
+                <i />
+                正确
+                <i />
+                待复习
+                <i />
+                已跳过
+              </span>
             </div>
+          </div>
+          <Question
+            key={quiz.id + ":" + quiz.questions[index].id}
+            quiz={quiz}
+            save={save}
+            visit={visit}
+          />
+          <div className="quizSide">
+            <h3>第 {index + 1} 题 · 关联资料</h3>
+            <PracticeLinks
+              key={quiz.id + ":" + quiz.questions[index].id}
+              folded={
+                !quiz.answers.some(
+                  (row) =>
+                    row.questionId === quiz.questions[index].id && !row.skipped,
+                ) &&
+                (quiz.questions[index].angle === "概念辨认" ||
+                  (quiz.questions[index].answer.length >= 2 &&
+                    quiz.questions[index].topic.includes(
+                      quiz.questions[index].answer,
+                    )))
+              }
+              task={quiz.questions[index]}
+            />
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Question({
+  quiz,
+  save,
+  visit,
+}: {
+  quiz: QuizSession;
+  save: (s: QuizSession, graded?: boolean) => void;
+  visit: (i: number) => void;
+}) {
+  const a = useStudy(),
+    index = quiz.index,
+    question = quiz.questions[index];
+  const row = quiz.answers.find((x) => x.questionId === question.id);
+  const submitted = row && !row.skipped ? row : undefined;
+  const draftKey = `quiz:${a.id}:${quiz.id}:${question.id}`;
+  const [answer, setAnswer] = useState(
+    () => sessionStorage.getItem(draftKey) || "",
+  );
+  const [hint, setHint] = useState(
+    () => !!sessionStorage.getItem(draftKey + ":hint"),
+  );
+  function edit(value: string) {
+    setAnswer(value);
+    sessionStorage.setItem(draftKey, value);
+  }
+  const multiple =
+    question.type === "choice" &&
+    new Set(question.answer.match(/[A-H]/g) || []).size > 1;
+  const options =
+    question.options ||
+    (question.type === "true_false" ? ["正确", "错误"] : []);
+  const pending = nextPending(quiz);
+  const skipped = quizStatus(quiz, index) === "已跳过";
+  function choose(option: string) {
+    const key = option.match(/^[A-H]/)?.[0] || option;
+    if (!multiple) {
+      edit(key);
+      return;
+    }
+    const chosen = new Set(answer.match(/[A-H]/g) || []);
+    if (chosen.has(key)) chosen.delete(key);
+    else chosen.add(key);
+    edit([...chosen].sort().join(""));
+  }
+  function submit() {
+    if (submitted || !answer.trim()) return;
+    const result = answerQuiz(quiz, answer, Date.now(), undefined, true);
+    if (result.session === quiz) {
+      setHint(true);
+      return;
+    }
+    save(result.session, true);
+    sessionStorage.removeItem(draftKey);
+    sessionStorage.removeItem(draftKey + ":hint");
+  }
+  return (
+    <article className="quizQuestionCard">
+      <div className="row between wrap">
+        <span className="quizType">
+          {multiple ? "多选题" : typeLabel[question.type]}
+          {question.angle && " · " + question.angle}
+        </span>
+        <small>
+          第 {index + 1} / {quiz.questions.length} 题 ·{" "}
+          {quizStatus(quiz, index)}
+        </small>
+      </div>
+      <h2>
+        <MathText text={question.question} />
+      </h2>
+      {!!options.length && (
+        <div className="quizOptions">
+          {options.map((option) => {
+            const key = option.match(/^[A-H]/)?.[0] || option;
+            const selected = (submitted?.text || answer).includes(key);
+            return (
+              <button
+                key={option}
+                aria-pressed={selected}
+                disabled={!!submitted}
+                className={selected ? "selected" : ""}
+                onClick={() => choose(option)}
+              >
+                <i>{selected && <Check size={14} />}</i>
+                <MathText text={option} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {submitted ? (
+        <div className="quizFeedback" role="status">
+          <b>{submitted.feedback}</b>
+          <strong>你的作答</strong>
+          <p>
+            <MathText text={submitted.text} />
+          </p>
+          <strong>参考答案</strong>
+          <p>
+            <MathText text={question.answer} />
+          </p>
+          {question.quote && (
+            <>
+              <strong>课件原文</strong>
+              <p>{question.quote}</p>
+            </>
           )}
+        </div>
+      ) : (
+        <>
           {!options.length && (
             <textarea
               className="quizAnswerInput"
               value={answer}
-              onChange={(event) => setAnswer(event.target.value)}
-              onKeyDown={(event) => {
+              onChange={(e) => edit(e.target.value)}
+              onKeyDown={(e) => {
                 if (
-                  event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey) &&
-                  !event.nativeEvent.isComposing
+                  e.key === "Enter" &&
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.nativeEvent.isComposing
                 ) {
-                  event.preventDefault();
+                  e.preventDefault();
                   submit();
                 }
               }}
-              placeholder="在这里直接输入你的回答…"
-              rows={6}
+              placeholder="在这里输入你的回答，切题时会保留草稿…"
+              rows={5}
             />
           )}
           {hint && (
             <div className="quizHint">
-              <Lightbulb size={16} /> <span>{hint.replace(/^提示：/, "")}</span>
+              <Lightbulb size={16} />
+              <MathText text={question.hint} />
             </div>
           )}
           <div className="quizButtons">
@@ -344,38 +479,75 @@ export function QuizView() {
               disabled={!answer.trim()}
               onClick={submit}
             >
-              <Send size={15} /> 提交回答
+              <Send size={15} />
+              {skipped ? "提交补答" : "提交回答"}
             </button>
             <button
               className="btn soft"
               onClick={() => {
-                const result = answerQuiz(quiz, "提示");
-                setHint(result.reply);
+                setHint(!hint);
+                if (hint) sessionStorage.removeItem(draftKey + ":hint");
+                else sessionStorage.setItem(draftKey + ":hint", "1");
               }}
             >
-              <Lightbulb size={15} /> 提示
+              <Lightbulb size={15} />
+              {hint ? "收起提示" : "提示"}
             </button>
-            <button className="btn soft" onClick={() => apply("跳过")}>
-              <SkipForward size={15} /> 跳过并看答案
+            {!skipped && (
+              <button
+                className="btn soft"
+                onClick={() => save(deferQuestion(quiz))}
+              >
+                <SkipForward size={15} />
+                暂时跳过
+              </button>
+            )}
+          </div>
+          <details className="quizReferenceAnswer">
+            <summary>查看参考答案</summary>
+            <p>
+              <MathText text={question.answer} />
+            </p>
+          </details>
+        </>
+      )}
+      <div className="quizStep">
+        <button
+          className="btn soft"
+          disabled={!index}
+          onClick={() => visit(index - 1)}
+        >
+          <ChevronLeft size={15} />
+          上一题
+        </button>
+        {pending !== undefined &&
+          pending !== index &&
+          pending !== index + 1 && (
+            <button onClick={() => visit(pending)}>
+              去第 {pending + 1} 题补答
             </button>
-          </div>
-          <small className="quizShortcut">
-            直接输入后点“提交回答”，或按 ⌘/Ctrl + Enter。判分只在本机完成。
-          </small>
-        </article>
-
-        <div className="quizSide">
-          <h3>本题回看</h3>
-          <PracticeLinks folded key={question.id} task={question} />
-          <div className="quizHowTo">
-            <b>作答方式</b>
-            <p>答案可直接写在左侧。</p>
-            <p>“提示”只给方向，不进入下一题。</p>
-            <p>“跳过”会显示参考作答并前进。</p>
-            <p>“退出模拟”结束本轮并保留记录。</p>
-          </div>
-        </div>
-      </section>
-    </>
+          )}
+        {pending === undefined && (
+          <button
+            className="btn primary"
+            onClick={() =>
+              save({ ...quiz, status: "finished", updatedAt: Date.now() })
+            }
+          >
+            查看报告
+          </button>
+        )}
+        <button
+          className={
+            "btn " + (submitted && pending !== undefined ? "primary" : "soft")
+          }
+          disabled={index === quiz.questions.length - 1}
+          onClick={() => visit(index + 1)}
+        >
+          下一题
+          <ChevronRight size={15} />
+        </button>
+      </div>
+    </article>
   );
 }

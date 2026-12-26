@@ -5,7 +5,6 @@ import {
   examSignalStrengthLabel,
 } from "./agent/exam-signals";
 import { useStudy } from "./main";
-import { buildQuiz } from "./agent/tutor";
 
 const kindLabel = {
   question_type: "题型",
@@ -62,14 +61,13 @@ export function ExamFocus() {
     }));
     setEditing("");
   };
-  const startQuiz = () => {
-    const next = buildQuiz(a.all, a.state, { count: 5 });
-    a.update((state) => ({
-      ...state,
-      agent: { ...state.agent, quiz: next },
-    }));
-    a.go(9);
-  };
+  const startQuiz = () =>
+    a.openPractice({
+      view: 9,
+      session: quiz?.id || "",
+      index: quiz?.index || 0,
+      setup: true,
+    });
   return (
     <section className="examFocusPage">
       <section className="officialExamCard">
@@ -170,13 +168,9 @@ export function ExamFocus() {
           <Sparkles size={16} />
           检索并整理考试重点
         </button>
-        <button
-          className="btn soft"
-          disabled={!signals.length}
-          onClick={startQuiz}
-        >
+        <button className="btn soft" onClick={startQuiz}>
           <Play size={16} />
-          生成5道模拟题
+          选择范围与题量
         </button>
         {quiz?.status === "answering" && (
           <button className="btn soft" onClick={() => a.go(9)}>
@@ -194,8 +188,7 @@ export function ExamFocus() {
           <i>2</i> 点原回放核对上下文；确定有用就确认，误识别就忽略。
         </span>
         <span>
-          <i>3</i>{" "}
-          点“生成5道模拟题”进入专用模拟作答页，提交、提示、跳过和退出都在那里完成。
+          <i>3</i> 按课件、章节或课堂重点组题，可随时切题、回看和补答。
         </span>
       </div>
 

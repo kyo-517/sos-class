@@ -28,7 +28,7 @@ import { semesterAction, summary, supportedCourse } from "./Semester";
 import { semantic, type Match } from "./hybrid";
 import { getLearningMemory } from "./agent/memory";
 import { prepareTurn, thread } from "./conversation";
-import { stamp, readTime } from "./replay";
+import { stamp, readTime, replayLink } from "./replay";
 import { STUDIO } from "./Studio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -215,6 +215,8 @@ function Response({ m }: { m: Message }) {
         r?.d.track ||
         r?.moments?.length,
     );
+  const full =
+    m.fullReplay && home && replayLink(home.d.room, m.times?.[home.key] ?? 0);
   const saved = home?.m.note?.includes(m.text);
   function closeMobile() {
     if (matchMedia("(max-width: 999px)").matches) a.closeAssistant();
@@ -251,6 +253,16 @@ function Response({ m }: { m: Message }) {
         m.local && <small>本地检索 · 资料摘录</small>
       )}
       <Answer text={m.text} refs={refs} open={open} />
+      {m.fullReplay && (
+        <a
+          className="btn soft"
+          target="_blank"
+          rel="noreferrer"
+          href={full || "https://look.tongji.edu.cn/"}
+        >
+          {full ? "打开完整回放" : "打开同济回放平台"}
+        </a>
+      )}
       {!!m.outline?.length && (
         <SourceTree rows={m.outline} refs={refs} open={open} />
       )}
@@ -415,6 +427,54 @@ export function Assistant() {
     const command = question.replace(/[。？！?!\s]/g, "");
     if (
       !copy &&
+      /(?:找|打开|看|补|下|取|回到).{0,16}(?:完整(?:的)?(?:课堂)?(?:回放|视频)|原始视频|回放原片)|(?:这节|这个|本节|当前)(?:课的?)?回放找(?:过来|回来)/.test(
+        command,
+      )
+    ) {
+      const lesson =
+        x?.d.ext === "lesson"
+          ? x
+          : x &&
+            a.all.find((t) => t.d.ext === "lesson" && t.sourceKey === x.key);
+      const ms =
+        lesson &&
+        (a.playhead.current?.id === lesson.d.id
+          ? a.playhead.current.ms
+          : x === lesson && a.cueTime != null
+            ? a.cueTime
+            : readTime(lesson.stamp || "0"));
+      const link = lesson && replayLink(lesson.d.room, ms ?? 0);
+      const text = link
+        ? "已找到《" +
+          lesson!.d.name +
+          "》的原回放入口，可从 " +
+          stamp(ms!).slice(0, 8) +
+          " 附近继续。下载取决于平台权限。"
+        : lesson
+          ? "《" +
+            lesson.d.name +
+            "》没有保存原回放链接。请在课程平台按课次查找，下载后可在本节的“找回完整视频”里选择文件。"
+          : "先打开要看的回放片段，再让我找这节课的完整视频。";
+      a.update((s) => ({
+        ...s,
+        chat: [
+          ...s.chat,
+          { user: true, text: question, local: true },
+          {
+            text,
+            local: true,
+            fullReplay: true,
+            refs: lesson ? [lesson.key] : [],
+            times: lesson ? { [lesson.key]: ms! } : undefined,
+          },
+        ],
+      }));
+      set("");
+      wait("");
+      return;
+    }
+    if (
+      !copy &&
       a.state.agent?.quiz?.status === "answering" &&
       isQuizResponse(a.state.agent.quiz, question)
     ) {
@@ -453,7 +513,10 @@ export function Assistant() {
       );
       a.update((s) => ({
         ...s,
-        agent: { ...s.agent, quiz: result.session },
+        agent:
+          s.agent?.quiz === a.state.agent?.quiz
+            ? { ...s.agent, quiz: result.session }
+            : s.agent,
         chat: [
           ...s.chat,
           { user: true, text: question },
@@ -494,6 +557,10 @@ export function Assistant() {
         state: a.state,
         question,
         current: x,
+        selection:
+          a.view === 9 && a.practice.current?.view === 9
+            ? a.practice.current.selection
+            : undefined,
       });
       if (direct) {
         if (
@@ -880,6 +947,7 @@ export function Assistant() {
   const prompts = x
     ? [
         "讲解本页，先说考试怎么用。",
+        ...(x.d.ext === "lesson" ? ["找回这节课的完整回放"] : []),
         ...(a.space?.studio || a.docs.some((d) => d.recording || d.room)
           ? ["找出老师讲这部分的原声和例子。"]
           : []),

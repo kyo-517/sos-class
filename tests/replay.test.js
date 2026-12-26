@@ -125,3 +125,95 @@ test("Replay links preserve the source time and reject unrelated or signed URLs"
   ])
     assert.equal(replayLink(url, 0), undefined);
 });
+
+import {
+  atTime,
+  timeIndex,
+  lessonVisuals,
+  visualAt,
+} from "../src/replayTimeline.ts";
+import { replayFrames } from "../server/replay-doc.js";
+import { items, empty } from "../src/core.ts";
+
+test("recording follows timestamps including backward seeks, duplicate anchors and missing chapter ends", () => {
+  const entries = timeIndex({
+    pages: [
+      "00:00:00.000",
+      "00:00:07.800",
+      "00:00:04,420",
+      "00:00:07.800",
+      "bad",
+    ].map((stamp) => ({ stamp })),
+  });
+  assert.equal(atTime(entries, 100000).index, 3);
+  assert.equal(atTime(entries, 7799).index, 2);
+  assert.equal(atTime(entries, 7800).index, 3);
+  assert.equal(atTime(entries, 4420).index, 2);
+  assert.equal(atTime(entries, 4419).index, 0);
+  assert.equal(atTime(entries, -1), undefined);
+  assert.equal(atTime([], 0), undefined);
+});
+
+test("a shared audio lesson follows PDF anchors, respects precise frame changes, and never shows a future capture", () => {
+  const d = {
+    id: "rec",
+    ext: "lesson",
+    pages: [
+      { stamp: "00:00:00.000", sourceKey: "pdf:1", image: "one" },
+      { stamp: "00:00:10.000", sourceKey: "pdf:2", image: "two" },
+      { stamp: "00:00:20.000" },
+    ],
+    frames: [
+      { time: 6500, image: "two" },
+      { time: 5000, image: "one" },
+    ],
+  };
+  const pdf = { id: "pdf", name: "slides", ext: "pdf", pages: [{}, {}, {}] };
+  const t = lessonVisuals(d, [pdf], items([pdf], empty));
+  assert.equal(visualAt(d, t, 0, 0).image, undefined);
+  assert.equal(visualAt(d, t, 0, 0).anchor.page.key, "pdf:1");
+  assert.equal(visualAt(d, t, 0, 5000).image, "one");
+  assert.equal(visualAt(d, t, 0, 6500).image, "two");
+  assert.equal(visualAt(d, t, 1, 10000).image, undefined);
+  assert.equal(visualAt(d, t, 2, 20000).anchor.page.key, "pdf:2");
+  assert.equal(visualAt(d, t, 0, 5100).image, "one");
+  const image = "00000000-0000-0000-0000-000000000010";
+  assert.deepEqual(
+    replayFrames([
+      { time: 1200, image, text: "不要返回此字段" },
+      { time: -1, image },
+      { time: 10, image: "invalid" },
+    ]),
+    [{ time: 1200, image }],
+  );
+});
+
+test("older audio imports can match added course slides from captions; ungrounded fragments show the transcript", () => {
+  const d = {
+    id: "rec",
+    ext: "lesson",
+    pages: [
+      { stamp: "00:00:00.000", transcript: "大家好我们现在上课" },
+      {
+        stamp: "00:00:30.000",
+        transcript:
+          "死锁的四个必要条件包括互斥、请求和保持、不可剥夺以及循环等待。",
+      },
+    ],
+  };
+  const ppt = {
+    id: "ppt",
+    ext: "pptx",
+    name: "讲义",
+    pages: [
+      {
+        title: "进程",
+        text: "死锁的四个必要条件包括互斥、请求和保持、不可剥夺以及循环等待。",
+      },
+    ],
+  };
+  const t = lessonVisuals(d, [ppt], items([ppt], empty));
+  assert.equal(visualAt(d, t, 0, 0).anchor, undefined);
+  assert.equal(visualAt(d, t, 1, 30000).anchor.page.key, "ppt:0");
+  assert.equal(visualAt(d, t, 1, 30000).anchor.estimated, true);
+});

@@ -128,9 +128,6 @@ export function NodeResources({
       nodeId: node.id,
       session: resume ? existing.id : "",
       index: resume ? existing.index : 0,
-      answer: "",
-      hint: "",
-      feedback: "",
     });
   }
   const items =
@@ -176,8 +173,6 @@ export function NodeResources({
                       key: page.key,
                       scope: cards.map((x) => x.key),
                       nodeId: node.id,
-                      flip: false,
-                      done: [],
                       doc: "",
                     }),
                 };

@@ -39,3 +39,18 @@ export function replayPages(info) {
       chapter.note || chapter.transcript?.slice(0, 300) || chapter.pageLabel,
   }));
 }
+
+// Reader playback needs the original change times, including captures that
+// share a transcript chapter. Do not send OCR text or media addresses here.
+export function replayFrames(slides = []) {
+  return slides
+    .flatMap((s) =>
+      s &&
+      Number.isFinite(s.time) &&
+      s.time >= 0 &&
+      /^[a-f0-9-]{36}$/.test(s.image)
+        ? [{ time: s.time, image: s.image }]
+        : [],
+    )
+    .sort((a, b) => a.time - b.time);
+}

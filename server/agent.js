@@ -9,7 +9,38 @@ import { extractFormulaCandidates } from "../src/formula.ts";
 const pdfRoot = dirname(
   fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")),
 );
-const { getDocument } = await loadPdfjs();
+const { getDocument, OPS, Util } = await loadPdfjs();
+
+// Measure displayed area, not source pixel dimensions (a high-resolution
+// university logo may occupy only a few percent of a slide).
+async function hasLargeImages(page) {
+  const [x0, y0, x1, y1] = page.view;
+  const area = (x1 - x0) * (y1 - y0);
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const stack = [];
+  let matrix = [1, 0, 0, 1, 0, 0],
+    painted = 0;
+  for (let i = 0; i < fnArray.length; i++) {
+    const op = fnArray[i],
+      args = argsArray[i];
+    if (op === OPS.save || op === OPS.paintFormXObjectBegin) {
+      stack.push(matrix);
+      if (op === OPS.paintFormXObjectBegin && args[0])
+        matrix = Util.transform(matrix, args[0]);
+    } else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) {
+      matrix = stack.pop() || matrix;
+    } else if (op === OPS.transform) {
+      matrix = Util.transform(matrix, args);
+    } else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject) {
+      const [a, b, c, d] = matrix;
+      const size = Math.abs(a * d - b * c);
+      if (size >= area * 0.05) painted += size;
+      if (painted >= area * 0.25) return true;
+    }
+  }
+  return false;
+}
+
 export function concept(raw, fallback, stamp = "") {
   const text = raw
     .trim()
@@ -98,6 +129,14 @@ export async function parse(data, ext) {
         pages.push(
           concept(content.map((r) => r.s).join("\n"), "第 " + n + " 页"),
         );
+        const page = pages.at(-1);
+        // Empty pages already qualify for OCR. Avoid processing image streams
+        // for dense textbook pages with a substantial text layer.
+        if (
+          page.text &&
+          page.text.replace(/\s/g, "").length < 400 &&
+          (await hasLargeImages(p).catch(() => false))
+        ) page.imageHeavy = true;
         if(outline.has(n-1)) pages.at(-1).bookmarks = outline.get(n-1);
         p.cleanup();
       }

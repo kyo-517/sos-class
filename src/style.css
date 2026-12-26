@@ -865,24 +865,6 @@ summary {
   border-radius: 8px;
   padding: 9px 16px;
 }
-.flash {
-  text-align: center;
-  max-width: 780px;
-  margin: 24px auto;
-  padding: 34px;
-}
-.flash h2 {
-  margin: 25px 0;
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-.face {
-  padding: 75px 16px;
-  cursor: pointer;
-}
-.face h2 {
-  font-size: 23px;
-}
 .source {
   display: flex;
   margin: 24px auto;
@@ -1070,12 +1052,6 @@ summary {
   .progress {
     width: 24%;
     gap: 6px;
-  }
-  .flash {
-    padding: 18px;
-  }
-  .face {
-    padding: 35px 0;
   }
   .dialog {
     padding: 18px;

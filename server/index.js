@@ -1,7 +1,8 @@
 import { connector } from "./connector.js";
 import { inventory, issue, deliver, receive } from "./packages.js";
+import { replaySource } from "../src/replay.ts";
 import { replayExport } from "./replay-export.js";
-import { replayPages } from "./replay-doc.js";
+import { replayFrames, replayPages } from "./replay-doc.js";
 import { courseSpace } from "./course.js";
 import { semester, paired, offer } from "./semester.js";
 import {
@@ -113,11 +114,10 @@ async function scan(s) {
         const key = hash(file + ":" + stat.mtimeMs + ":" + stat.size);
         if (!cache.has(key)) {
           const ext = path.extname(file).slice(1).toLowerCase();
-          // v7 tightens reliability gates for OCR formulas and explanations.
-          // v5 added Unicode/LaTeX formula extraction and richer formula
-          // answers. A new prefix forces existing uploads to be re-read once
-          // from their original files instead of retaining old text-only data.
-          const entry = path.join(home, "index", "v7-" + key + ".json");
+          // PDF v8 records pages with substantial image content, even when
+          // selectable text exists. Other formats and OCR sidecars stay valid.
+          const prefix = ext === "pdf" ? "v8-" : "v7-";
+          const entry = path.join(home, "index", prefix + key + ".json");
           const pages =
             read(entry, null) ||
             (/^(png|jpe?g|webp)$/.test(ext)
@@ -179,6 +179,7 @@ async function scan(s) {
           const pages = replayPages(info);
           cache.set(file, {
             recording: !!info.recording,
+            frames: replayFrames(info.details?.slides),
             subtitled: !!info.details?.cues?.length,
             mediaExt: ["m4a", "mp4", "mp3", "mov", "m4v", "wav"].includes(
               info.mediaExt,
@@ -211,6 +212,21 @@ async function scan(s) {
     }
   }
   addStudyData(docs, bundle(studioDir(home, s.id)));
+  // An optional, workspace-local map can restore verified links in archives
+  // created before source URLs were saved, without modifying the lessons.
+  const linksFile = path.join(archive(s), "replay-links.json");
+  if (fs.existsSync(linksFile)) {
+    try {
+      const links = read(linksFile, {});
+      for (const [i, d] of docs.entries()) {
+        if (d.ext !== "lesson" || !d.base || replaySource(d.room)) continue;
+        const room = links?.[d.base];
+        if (replaySource(room)) docs[i] = { ...d, room };
+      }
+    } catch {
+      errors.push("无法读取本地回放链接索引");
+    }
+  }
   if (s.id !== "demo")
     docs.sort((a, b) =>
       a.name.localeCompare(b.name, "zh-CN", { numeric: true }),
@@ -594,7 +610,17 @@ http
         );
         if (!doc || !fs.existsSync(".local/book"))
           throw Error("无法识别该文件");
-        recognize(cache.get(doc.key), scanPath(doc.key));
+        const source = cache.get(doc.key);
+        if (body.page !== undefined) {
+          const i = body.page;
+          if (!Number.isInteger(i) || !source.pages[i]) throw Error("页码无效");
+          if (source.scanning && !source.pages[i].ocrDone)
+            throw Error("正在识别图片文字，请稍后再生成学习卡");
+          await recognize(source, scanPath(doc.key), i);
+          if (!source.pages[i].ocrDone && source.scanError) throw Error(source.scanError);
+          return json({ page: source.pages[i] });
+        }
+        recognize(source, scanPath(doc.key));
         return json({ ok: true });
       }
       if (route === "/api/file") {
@@ -620,6 +646,7 @@ http
             docs.map((x) => [
               x.id,
               x.created,
+              x.room,
               x.scanning,
               x.scanError,
               x.pages.filter((p) => p.ocrDone).length,

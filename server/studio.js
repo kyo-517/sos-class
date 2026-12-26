@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { replayFrames } from "./replay-doc.js";
+import { replaySource } from "../src/replay.ts";
 import path from "node:path";
 import { pipeline } from "node:stream";
 
@@ -80,7 +82,17 @@ export function addStudyData(docs, data) {
           .map((k) => data.graph?.[k]?.label)
           .filter(Boolean),
       }));
-      docs[idx] = { ...docs[idx], track: l.n, lecture: l.num, pages };
+      docs[idx] = {
+        ...docs[idx],
+        track: l.n,
+        lecture: l.num,
+        pages,
+        room: replaySource(l.room) ? l.room : docs[idx].room,
+        studioAudio: /^\d+[A-Za-z]?$/.test(l.sn) ? l.sn + ".m4a" : undefined,
+        frames: l.slides?.length
+          ? replayFrames(l.slides.map(([time, image]) => ({ time, image })))
+          : docs[idx].frames,
+      };
     }
     const deck = decks.get(l.num);
     if (!deck) continue;

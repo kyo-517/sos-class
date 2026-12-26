@@ -1,3 +1,4 @@
+import { quizRequest } from "./quizScope.ts";
 import type { Branch } from "../context.ts";
 import type { Item, State } from "../core.ts";
 import {
@@ -84,6 +85,7 @@ export async function runDirectAgent(input: {
   state: State;
   question: string;
   current?: Item;
+  selection?: import("./types.ts").QuizOptions;
   now?: number;
 }): Promise<DirectAgentResult | null> {
   const { all, state, question, current, now = Date.now() } = input;
@@ -164,14 +166,12 @@ export async function runDirectAgent(input: {
     };
   }
 
-  if (
-    /(?:生成|出|来).{0,8}(?:\d+\s*道)?(?:模拟题|练习题|测验题)|考考我|测试我|开始.{0,6}(?:模拟对答|复习对答|模拟测验)/.test(
-      question.trim(),
-    )
-  ) {
+  if (quizRequest.test(question.trim())) {
     const { value, step } = await callAgentTool("generate_quiz", {
       all,
       state,
+      current,
+      selection: input.selection,
       input: question,
       now,
     });

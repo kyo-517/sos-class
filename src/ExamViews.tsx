@@ -1,3 +1,4 @@
+import { needsOcr } from "./pdfOcr";
 import { useState, useEffect } from "react";
 import { ChevronDown } from "lucide-react";
 import { normalize } from "./retrieve";
@@ -243,10 +244,7 @@ export function ExamForm() {
 }
 export function Purpose({ d }: { d: Doc }) {
   const a = useStudy(),
-    blank =
-      d.ext === "pdf"
-        ? d.pages.filter((p) => !p.ocrDone && !p.text.trim()).length
-        : 0;
+    pendingOcr = d.ext === "pdf" ? d.pages.filter(needsOcr).length : 0;
   return (
     <div className="row wrap purpose">
       <label className="purposeField">
@@ -269,7 +267,7 @@ export function Purpose({ d }: { d: Doc }) {
           ))}
         </select>
       </label>
-      {!!blank && a.config.book && (
+      {!!pendingOcr && a.config.book && (
         <button
           className="more"
           disabled={d.scanning}
@@ -282,8 +280,8 @@ export function Purpose({ d }: { d: Doc }) {
             }
           }}
         >
-          {d.scanning ? "识别中 · 剩 " : "识别扫描页 · "}
-          {blank} 页
+          {d.scanning ? "识别中 · 剩 " : "识别图片文字 · "}
+          {pendingOcr} 页
         </button>
       )}
       {d.scanError && <small>{d.scanError}</small>}

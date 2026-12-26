@@ -1,3 +1,4 @@
+import { restoreQuiz } from "./agent/tutor";
 import { studyDeck } from "./agent/deck";
 import { recordMistakes, type BookFilter } from "./notebook";
 import { Notes } from "./Notes";
@@ -56,7 +57,8 @@ import {
 import { Today, ImportBox, courseName } from "./Today";
 import { excerpt } from "./retrieve";
 import { Studio, STUDIO, type StudioTarget } from "./Studio";
-import { Reader, Review, MapView } from "./Study";
+import { Reader, MapView } from "./Study";
+import { Review } from "./Review";
 import Capture from "./Capture";
 import "./style.css";
 import "./experience.css";
@@ -88,8 +90,7 @@ type PracticeState =
   | BookFilter
   | {
       view: 2;
-      flip: boolean;
-      done: string[];
+      round?: import("./flashcards").FlashRound;
       doc: string;
       key?: string;
       scope?: string[];
@@ -101,9 +102,8 @@ type PracticeState =
       nodeId?: string;
       session: string;
       index: number;
-      answer: string;
-      feedback: string;
-      hint: string;
+      setup?: boolean;
+      selection?: import("./agent/types").QuizOptions;
     };
 type NavSnapshot = {
   practice?: PracticeState;
@@ -324,7 +324,10 @@ function useApp() {
       current: active?.key || current,
       focus,
       studioTarget: { ...studioTarget },
-      cueTime,
+      cueTime:
+        view === 6 && playhead.current?.id === active?.d.id
+          ? playhead.current?.ms
+          : cueTime,
       scrollY: window.scrollY,
       reader: pageViewport
         ? { top: pageViewport.scrollTop, left: pageViewport.scrollLeft }
@@ -351,7 +354,39 @@ function useApp() {
     go(target.view, "", target.view === 2 ? "全部卡片" : "到期复习");
     setPracticeStart(target);
   }
-  const [cueTime, seekCue] = useState<number>();
+  const playhead = useRef<{ id: string; ms: number } | null>(null);
+  const [seek, requestSeek] = useState<{ ms?: number }>({});
+  const cueTime = seek.ms;
+  function seekCue(ms?: number) {
+    requestSeek({ ms });
+    playhead.current = null;
+  }
+  function followRecording(d: Doc, p: number, ms: number) {
+    if (!d.pages[p]) return;
+    const key = d.id + ":" + p;
+    if (active?.key !== key) select(key);
+    // A time update is not a navigation. Save on chapter changes and pauses
+    // without pushing dozens of entries onto the reader's Back stack.
+    update((s) => {
+      const last = s.progress[d.id];
+      return {
+        ...s,
+        progress: {
+          ...s.progress,
+          [d.id]: {
+            p,
+            at: Date.now(),
+            cueMs: ms,
+            seen: [...new Set([...(last?.seen || []), p])],
+          },
+        },
+        trail: [
+          key,
+          ...(s.trail || []).filter((k) => !k.startsWith(d.id + ":")),
+        ].slice(0, 12),
+      };
+    });
+  }
   function back() {
     const target = navHistory[navHistory.length - 1];
     if (!target) return;
@@ -374,12 +409,12 @@ function useApp() {
     p = Math.min(p, d.pages.length - 1);
     const last = state.progress[d.id];
     const cueMs =
-      d.compact && d.room
+      (d.compact && d.room) || d.recording || d.studioAudio
         ? (time ?? (last?.p === p ? last.cueMs : undefined))
         : undefined;
+    go(6);
     seekCue(time ?? cueMs);
     select(d.id + ":" + p);
-    go(6);
     update((s) => ({
       ...s,
       trail: [
@@ -467,6 +502,7 @@ function useApp() {
         const r = await api("docs?space=" + id + "&version=" + version);
         if (disposed) return;
         if (r.docs) {
+          if (!version) setState((s) => restoreQuiz(s, () => items(r.docs, s)));
           setDocs(r.docs);
           setErrors(r.errors);
           version = r.version;
@@ -541,6 +577,9 @@ function useApp() {
     studio,
     studioTarget,
     cueTime,
+    seek,
+    playhead,
+    followRecording,
     select,
     deck,
     today: React.useMemo(() => plan(deck, state, now), [deck, state, now]),
@@ -834,9 +873,9 @@ function App() {
                   <ExamFocus />,
                   <QuizView
                     key={
-                      a.practiceStart?.view === 9
+                      a.practiceStart?.view === 9 && a.practiceStart.nodeId
                         ? a.practiceStart.nodeId
-                        : "general"
+                        : a.state.agent?.quiz?.id || "general"
                     }
                   />,
                 ][a.view]

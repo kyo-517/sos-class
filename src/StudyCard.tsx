@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
-import { api, review, wrong, type Item } from "./core";
+import { api, review, wrong, type Item, type Page } from "./core";
 import { MathFormula, MathParagraphs, MathText } from "./MathFormula";
 import {
   cardRepairPrompt,
@@ -19,6 +19,7 @@ import {
   studyCardPrompt,
 } from "./studyCardParser";
 import { useStudy } from "./main";
+import { needsOcr } from "./pdfOcr";
 
 function readableError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -80,17 +81,39 @@ export function StudyCard({ x }: { x: Item }) {
   const formula = x.formula || [];
   const rawText = x.text?.trim() || "";
 
+  const pending = x.d.ext === "pdf" && !m.ocr && needsOcr(x);
+  const scanning = pending && x.d.scanning;
+  const updated = m.cardAt && (m.ocrAt ?? x.ocrAt ?? 0) > m.cardAt;
+
   async function generate() {
     if (generating) return;
     setGenerating(true);
     setGenerationError("");
     try {
+      // Older imports can still be awaiting OCR. Use the returned page for
+      // this request, without waiting for React's next document refresh.
+      let page: Page = x;
+      if (pending && a.config.book) {
+        const result = await api("recognize?space=" + a.id, {
+          id: x.d.id,
+          page: x.i,
+        });
+        page = result.page;
+        a.reload();
+        if (!page?.ocrDone || !page.text.trim())
+          throw Error("未能识别本页文字，请核对原页后重试。");
+      }
       const prompt = studyCardPrompt({
         course: x.d.course,
-        title: x.title,
+        title: m.title || page.title,
         context: x.context,
-        formula,
-        text: rawText,
+        formula: m.formula ?? page.formula,
+        text: page.text,
+        ocr: !!(m.ocr || page.ocrDone),
+        imagePending:
+          x.d.ext === "pdf" &&
+          !m.ocr &&
+          (needsOcr(page) || (!!page.imageHeavy && !page.ocrAt)),
       });
       const firstReply = await api("ask?space=" + a.id, {
         prompt,
@@ -149,7 +172,7 @@ export function StudyCard({ x }: { x: Item }) {
           <button
             type="button"
             className="btn primary studyCardGenerate"
-            disabled={generating}
+            disabled={generating || scanning}
             aria-busy={generating}
             onClick={generate}
           >
@@ -175,6 +198,26 @@ export function StudyCard({ x }: { x: Item }) {
         )}
       </div>
 
+      {pending && (
+        <p className="studyCardSaved" role="status">
+          {scanning
+            ? "正在识别本页图片文字，完成后即可生成学习卡。"
+            : a.config.book
+              ? "生成学习卡前会先在本机识别本页图片文字。"
+              : "本页图片文字尚未识别，学习卡可能遗漏内容。"}
+        </p>
+      )}
+      {x.imageHeavy && x.ocrDone && !x.ocrAt && !m.ocr && (
+        <p className="studyCardSaved" role="status">
+          OCR 未提取到额外文字，请对照原图核对本页内容。
+        </p>
+      )}
+      {!!updated && hasCard && (
+        <p className="studyCardSaved" role="status">
+          本页已补充图片文字。当前学习卡仍是旧版，重新生成后会使用更新的原文。
+        </p>
+      )}
+
       {generationError && (
         <div className="studyCardError" role="alert">
           <AlertCircle size={18} />
@@ -185,7 +228,7 @@ export function StudyCard({ x }: { x: Item }) {
           <button
             type="button"
             className="btn soft"
-            disabled={generating}
+            disabled={generating || scanning}
             onClick={generate}
           >
             再试一次
@@ -404,7 +447,11 @@ export function StudyCard({ x }: { x: Item }) {
           )}
           {rawText && (
             <div className="studyCardRaw">
-              <small>{m.ocr ? "OCR 识别原文" : "本页原文"}</small>
+              <small>
+                {m.ocr || x.ocrDone
+                  ? "本页原文（含 OCR 识别结果）"
+                  : "本页原文"}
+              </small>
               <p>{rawText}</p>
             </div>
           )}

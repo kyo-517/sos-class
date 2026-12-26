@@ -1,12 +1,18 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { mergePdfText, needsOcr, pdfTitle } from "../src/pdfOcr.ts";
 import { concept } from "./agent.js";
 
-export function applyText(doc, { index, text }) {
+export function applyText(doc, { index, text, at }) {
   if (!doc.pages[index] || typeof text !== "string") return;
   const original = doc.pages[index];
-  const page = text ? concept(text, original.title) : original;
+  const merged = mergePdfText(original.text, text);
+  const page = merged !== original.text ? concept(merged, original.title) : {};
+  if (page.text) {
+    page.title = pdfTitle(merged) || original.title;
+    page.ocrAt = at;
+  }
   doc.pages[index] = { ...original, ...page, ocrDone: true };
 }
 export function restore(doc, file) {
@@ -21,10 +27,10 @@ export function restore(doc, file) {
   }
 }
 let queue = Promise.resolve();
-export function recognize(doc, file) {
+export function recognize(doc, file, index) {
   if (doc.scanning) return;
   const ids = doc.pages.flatMap((p, i) =>
-    !p.ocrDone && !p.text.trim() ? [String(i)] : [],
+    (index === undefined || index === i) && needsOcr(p) ? [String(i)] : [],
   );
   if (!ids.length) return;
   doc.scanning = true;
@@ -40,8 +46,8 @@ export function recognize(doc, file) {
     try {
       fs.appendFileSync(file, "\n", { mode: 0o600 });
       for await (const line of createInterface({ input: proc.stdout })) {
-        const item = JSON.parse(line);
-        fs.appendFileSync(file, line + "\n");
+        const item = { ...JSON.parse(line), at: Date.now() };
+        fs.appendFileSync(file, JSON.stringify(item) + "\n");
         applyText(doc, item);
       }
       if ((await exit) !== 0 || ids.some((i) => !doc.pages[i].ocrDone))
@@ -53,4 +59,5 @@ export function recognize(doc, file) {
       doc.scanning = false;
     }
   });
+  return queue;
 }

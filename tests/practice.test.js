@@ -106,3 +106,37 @@ test("notebook filters notes by contents, source and page and keeps pinned notes
     ["lec:1"],
   );
 });
+
+test("replay comparisons find bilingual lecture titles and their graph nodes", () => {
+  const slides = [
+    { ...page, title: "随机森林 Random forests" },
+    { ...page, title: "梯度提升树 Gradient Boosting Decision Tree (GBDT)" },
+  ];
+  const pool = items(
+    [
+      { ...docs[0], course: "课件", pages: slides },
+      { ...docs[1], course: "课堂回放" },
+      docs[2],
+    ],
+    empty,
+  );
+  const nodes = slides.map((p, i) => ({
+    id: String(i),
+    title: p.title,
+    kind: "concept",
+    refs: ["lec:" + i],
+  }));
+  const result = practiceLinks(pool, nodes, {
+    ...task,
+    topic: "随机森林与 GBDT 的区别",
+    refs: ["sub:1"],
+  });
+  assert.deepEqual(
+    result.related.map((x) => x.key),
+    ["lec:0", "lec:1"],
+  );
+  assert.deepEqual(
+    result.nodes.map((n) => n.id),
+    ["0", "1"],
+  );
+});

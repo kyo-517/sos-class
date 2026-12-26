@@ -10,6 +10,8 @@ export type StudyCardSource = {
   title: string;
   context?: string;
   formula?: string[];
+  ocr?: boolean;
+  imagePending?: boolean;
   text: string;
 };
 
@@ -51,6 +53,11 @@ export function studyCardPrompt(source: StudyCardSource): string {
     "4. answer：给出这道题的直接参考答案、关键步骤和结果，控制在600字以内，不能只写“见课件”。",
     "5. 所有字段都用适合直接阅读的纯文本；讲解按自然段分开，步骤可用普通编号行。不要使用 Markdown 标题、加粗、表格或代码围栏。",
     "只能依据给定页面与可靠的学科知识解释，不要虚构课件里的事实、页码或考试结论；本页信息不足时，在对应内容中明确说明缺少什么。",
+    source.imagePending
+      ? "页面包含尚未识别的图片。只能说明提取到的文字有哪些，不能据此断言原页没有其他内容或公式。"
+      : source.ocr
+        ? "本页包含 OCR 结果，变量和公式可能误识别或遗漏。按正文篇幅和内容确定重点，区分页尾新标题与前文。无法核对的符号不要当作原式，未识别到的内容不能断言原页没有。"
+        : "",
     '只输出一个合法的 JSON 对象，不要代码围栏或额外说明，格式为 {"explanation":"...","keyPoints":["..."],"question":"...","answer":"..."}，字符串中的换行使用 \\n。',
     "",
     `课程：${source.course}`,

@@ -26,6 +26,8 @@ export function practiceLinks(
   }
   const keys = new Set([...sources].map((x) => x.key));
   const courses = new Set([...sources].map((x) => x.d.course));
+  // Imported recordings and slides in the same space use folder labels.
+  if (task.signalId && courses.has("课堂回放")) courses.add("课件");
   const topic = normalize(task.topic).trim();
   const question = normalize(task.question);
   const matches = nodes
@@ -76,23 +78,43 @@ export function practiceLinks(
   }
   if (task.signalId && !related.size && courses.size) {
     // Only suggest titled lesson pages within a known source course.
-    const candidates = all.filter((x) => {
+    const candidates = new Map<string, Item>();
+    for (const x of all) {
       if (
         !courses.has(x.d.course) ||
         sources.has(x) ||
         x.stamp ||
         x.d.ext === "quiz"
       )
-        return false;
+        continue;
+      // Bilingual slide headings often include a translation or an acronym
+      // that the teacher omitted, e.g. "随机森林 Random forests".
       const title = normalize(x.title).trim();
-      return (
-        title.length >= 2 &&
-        (topic === title ||
-          (title.length >= 3 &&
-            (topic.includes(title) || question.includes(title))))
+      const aliases = [
+        title,
+        title.split(/\s+[a-z]/)[0],
+        ...(x.title.match(/\b[A-Z]{3,}\b/g) || []).map(normalize),
+      ];
+      const key = aliases.find(
+        (t) =>
+          t.length >= 2 &&
+          (topic === t ||
+            (t.length >= 3 && (topic.includes(t) || question.includes(t)))),
       );
-    });
-    for (const item of candidates.slice(0, 2)) related.add(item);
+      if (key && !candidates.has(key)) candidates.set(key, x);
+    }
+    for (const x of [...candidates.values()].slice(0, 2)) {
+      related.add(x);
+      const node = nodes.find(
+        (n) => n.kind !== "formula" && n.refs.includes(x.key),
+      );
+      if (
+        node &&
+        matches.length < 3 &&
+        !matches.some((m) => m.node.id === node.id)
+      )
+        matches.push({ node, score: 2 });
+    }
   }
   return {
     sources: [...sources],

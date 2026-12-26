@@ -149,6 +149,7 @@ export type ExamSignalStore = {
 };
 
 export type QuizQuestion = {
+  quote?: string;
   angle?: string;
   ordered?: boolean;
   nodeId?: string;
@@ -175,7 +176,22 @@ export type QuizAnswer = {
   at: number;
 };
 
+export type QuizRange = {
+  docId: string;
+  from: number;
+  to: number;
+  label: string;
+};
+export type QuizOptions = {
+  mode?: "materials" | "mixed" | "signals";
+  count?: number;
+  topic?: string;
+  ranges?: QuizRange[];
+};
 export type QuizSession = {
+  options?: QuizOptions;
+  recent?: string[];
+  deferred?: string[];
   version: 1;
   id: string;
   status: "answering" | "finished";

@@ -1,3 +1,4 @@
+import { needsOcr } from "./pdfOcr";
 import { useState, useMemo } from "react";
 import {
   ArrowRight,
@@ -211,7 +212,7 @@ export function Today() {
         </button>
       </div>
       {scanning && (
-        <small role="status">正在识别扫描页，已识别的内容可以先读。</small>
+        <small role="status">正在识别图片文字，已识别的内容可以先读。</small>
       )}
       {needsStartInfo && (
         <section className="prepBanner" aria-label="快速开始">
@@ -556,11 +557,7 @@ export function ImportBox() {
         const { docs } = await api("docs?space=" + id);
         if (a.config.book)
           for (const d of docs as Doc[])
-            if (
-              updates[d.id] &&
-              d.ext === "pdf" &&
-              d.pages.some((p) => !p.text.trim() && !p.ocrDone)
-            )
+            if (updates[d.id] && d.ext === "pdf" && d.pages.some(needsOcr))
               await api("recognize?space=" + id, { id: d.id });
       }
       if (next.some((x) => x.error)) {

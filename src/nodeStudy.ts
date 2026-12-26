@@ -15,7 +15,11 @@ import type {
   QuizQuestion,
   QuizSession,
 } from "./agent/types.ts";
-import { questionFromSignal, quizSession } from "./agent/tutor.ts";
+import {
+  examLogistics,
+  questionFromSignal,
+  quizSession,
+} from "./agent/tutor.ts";
 
 export function mastery(mark?: KnowledgeProgress[string]) {
   return !mark
@@ -141,6 +145,7 @@ export function nodeQuestions(
     if (
       !key ||
       genericQuestion(task.question) ||
+      examLogistics(task) ||
       !task.answer.trim() ||
       seen.has(key) ||
       questions.some((x) => duplicate(x, task))
@@ -287,7 +292,11 @@ export function commitNodeQuiz(
   const task = before.questions[before.index];
   if (
     !answer ||
-    next.index !== before.index + 1 ||
+    next.questions !== before.questions ||
+    (next.status === "answering" && !next.questions[next.index]) ||
+    before.answers.some(
+      (a) => a.questionId === answer.questionId && !a.skipped,
+    ) ||
     task?.nodeId !== nodeId ||
     task.id !== answer.questionId ||
     !agent?.knowledge?.nodes.some((n) => n.id === nodeId)

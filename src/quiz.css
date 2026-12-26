@@ -1,0 +1,496 @@
+.quizSetup,
+.quizFrame {
+  container-type: inline-size;
+  max-width: 1150px;
+  margin: 0 auto;
+}
+.scopeHeading,
+.quizTop,
+.scopeFileHead,
+.scopeCount,
+.quizStep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.scopeHeading {
+  margin-bottom: 19px;
+}
+.quizSetup h2 {
+  font-size: 23px;
+  margin-top: 4px;
+}
+.quizSetupGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(275px, 32%);
+  gap: 18px;
+  align-items: start;
+}
+.scopePanel,
+.quizToolbar {
+  background: #fff;
+  border: 1px solid #dfe6f2;
+  border-radius: 17px;
+  padding: 20px;
+  min-width: 0;
+}
+.scopePanel h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.scopeTabs,
+.scopePreset,
+.scopeCount > div,
+.scopeSearch,
+.scopePages,
+.quizNumbers,
+.quizLegend,
+.quizSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scopeTabs {
+  padding: 4px;
+  background: #f2f5fc;
+  border-radius: 11px;
+  gap: 2px;
+}
+.scopeTabs button,
+.scopePreset button {
+  flex: 1;
+  min-height: 35px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #586986;
+}
+.scopeTabs button[aria-pressed="true"] {
+  color: #364bb8;
+  background: white;
+  box-shadow: 0 1px 5px #314b9521;
+  font-weight: 650;
+}
+.scopeSearch {
+  margin: 15px 0 10px;
+  padding: 0 11px;
+  color: #687996;
+  border: 1px solid #e1e6f1;
+  border-radius: 10px;
+}
+.scopeSearch input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 10px 0;
+  font-size: 13px;
+}
+.scopeSearch:focus-within {
+  border-color: #6d7ae1;
+}
+.scopeSearch button,
+.scopeSettings .row button,
+.scopeFileHead button,
+.quizStep > button:not(.btn) {
+  font-weight: 550;
+  color: #435abb;
+  font-size: 12px;
+}
+.scopeFiles {
+  max-height: min(57vh, 680px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 3px;
+}
+.scopeFile {
+  border: 1px solid transparent;
+  border-bottom-color: #edf0f6;
+}
+.scopeFile.chosen {
+  border-color: #c9d4ff;
+  background: #f6f8ff;
+  border-radius: 11px;
+  margin-block: 3px;
+}
+.scopeFileHead {
+  padding: 12px 10px;
+  flex-wrap: nowrap;
+}
+.scopeFileHead label,
+.scopeChapters label {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.scopePanel input[type="checkbox"] {
+  margin: 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: #5064d9;
+}
+.scopePanel small {
+  font-size: 12px;
+  color: #667693;
+}
+.scopeFileHead button {
+  flex: none;
+  gap: 4px;
+  padding: 6px 0;
+}
+.scopeFileHead button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.scopeDetail {
+  padding: 0 12px 14px 36px;
+}
+.scopeChapters {
+  max-height: 225px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+.scopeChapters label {
+  padding: 6px 0;
+  font-size: 13px;
+}
+.scopeChapters small {
+  margin-left: auto;
+  flex: none;
+}
+.scopePages {
+  flex-wrap: wrap;
+  color: #576884;
+  font-size: 13px;
+  margin: 7px 0;
+}
+.scopePanel input[type="number"] {
+  padding: 6px;
+  width: 63px;
+  border-radius: 8px;
+  text-align: center;
+  border: 1px solid #d7dfef;
+  background: white;
+}
+.scopeIntro {
+  text-align: center;
+  padding: 48px 8%;
+  color: #5166c8;
+}
+.scopeIntro h3 {
+  margin: 12px 0;
+}
+.scopeIntro p {
+  margin-bottom: 21px;
+}
+.scopeSettings {
+  display: grid;
+  gap: 16px;
+}
+.scopeSummary {
+  display: grid;
+  gap: 6px;
+  max-height: 190px;
+  overflow: auto;
+}
+.scopeSummary button {
+  justify-content: space-between;
+  background: #f0f3ff;
+  color: #374b9a;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.scopeSummary button:hover {
+  background: #e9eeff;
+}
+.scopeCount {
+  padding-top: 16px;
+  border-top: 1px solid #e9edf7;
+}
+.scopeCount button {
+  width: 30px;
+  height: 32px;
+  border-radius: 8px;
+  background: #f2f5fc;
+  color: #435898;
+}
+.scopeCount input[type="number"] {
+  width: 50px;
+  appearance: textfield;
+}
+.scopeCount input::-webkit-inner-spin-button,
+.scopeCount input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.scopePreset button {
+  border: 1px solid #dce3f0;
+}
+.scopePreset button[aria-pressed="true"] {
+  border-color: #7c8bea;
+  color: #394db4;
+  background: #edf1ff;
+  font-weight: 650;
+}
+.scopeStart {
+  width: 100%;
+}
+.quizToolbar {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 16px;
+  padding: 17px 20px;
+}
+.quizSummary {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #637593;
+  gap: 10px;
+}
+.quizSummary b {
+  max-width: min(370px, 100%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 15px;
+  color: #2f4265;
+}
+.quizSummary progress {
+  width: 100px;
+  height: 7px;
+  accent-color: #5064d9;
+}
+.quizNumbers {
+  flex-wrap: wrap;
+  border-top: 1px solid #e7ecf6;
+  padding-top: 14px;
+}
+.quizNumbers button {
+  width: 32px;
+  height: 32px;
+  color: #51617d;
+  border-radius: 9px;
+  border: 1px solid #dbe2ef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.quizNumbers button[data-status="正确"],
+.quizLegend i:first-child {
+  background: #dcf6ef;
+  color: #146f5a;
+  border-color: #afe5d8;
+}
+.quizNumbers button[data-status="待复习"],
+.quizLegend i:nth-child(2) {
+  background: #ffe5e9;
+  color: #9e354a;
+  border-color: #f5c6ce;
+}
+.quizNumbers button[data-status="已跳过"],
+.quizLegend i:nth-child(3) {
+  background: #fff0cc;
+  color: #86590b;
+  border-color: #f7d381;
+}
+.quizNumbers button[aria-current="step"],
+.quizNumbers button:hover {
+  outline: 2px solid #5265db;
+  outline-offset: 1px;
+}
+.quizNumbers button[data-status="未答"][aria-current="step"] {
+  background: #5265db;
+  color: white;
+  border-color: #5265db;
+}
+.quizLegend {
+  font-size: 12px;
+  color: #677993;
+  margin-left: auto;
+  gap: 5px;
+}
+.quizLegend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-left: 7px;
+  border: 1px solid;
+}
+.quizFrame .quizQuestionCard h2 {
+  font-size: 19px;
+  margin: 15px 0 18px;
+}
+.quizFrame .quizFeedback {
+  margin-bottom: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quizFrame .quizFeedback strong {
+  display: block;
+  margin-top: 10px;
+  color: #384d78;
+}
+.quizFrame .quizFeedback p {
+  color: #435574;
+  font-size: 14px;
+}
+.quizFrame .quizOptions button:disabled {
+  opacity: 1;
+}
+.quizStep {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e7ecf6;
+}
+.quizReferenceAnswer summary {
+  cursor: pointer;
+  color: #435abb;
+  font-weight: 600;
+}
+.quizResultList article.unanswered {
+  border-left-color: #e4b64f;
+}
+.quizFinishedHead > div {
+  min-width: 0;
+}
+.quizFinishedHead .eyebrow {
+  overflow-wrap: anywhere;
+}
+.quizSetup .scopeSettings p {
+  color: #65738d;
+  font-size: 13px;
+}
+@container (max-width:800px) {
+  .quizSetupGrid,
+  .quizFrame .quizWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+  .scopeFiles {
+    max-height: 38vh;
+  }
+  .quizTop > .row,
+  .quizSummary {
+    width: 100%;
+    flex: auto;
+  }
+  .quizFrame .quizProgressHead {
+    grid-column: 1;
+  }
+  .quizTop .btn {
+    min-height: 32px;
+    font-size: 12px;
+  }
+}
+@container (max-width:490px) {
+  .scopePanel,
+  .quizToolbar,
+  .quizFrame .quizQuestionCard {
+    padding: 14px;
+  }
+  .scopeTabs button {
+    font-size: 12px;
+  }
+  .scopeFileHead {
+    padding: 11px 4px;
+    gap: 6px;
+  }
+  .scopeFileHead label {
+    font-size: 13px;
+    gap: 7px;
+  }
+  .scopeDetail {
+    padding-left: 5px;
+  }
+  .quizLegend {
+    width: 100%;
+    margin: 5px 0 0;
+  }
+  .quizStep,
+  .quizQuestionCard .quizButtons {
+    gap: 6px;
+  }
+  .quizStep .btn,
+  .quizQuestionCard .quizButtons .btn {
+    padding: 8px 10px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .quizFrame .quizQuestionCard h2 {
+    font-size: 17px;
+  }
+}
+
+.scopePanel input,
+.scopePanel p,
+.quizReferenceAnswer summary {
+  margin: 0;
+}
+.scopePanel .scopeIntro p {
+  margin: 14px 0 20px;
+}
+.quizFrame .quizSide {
+  min-width: 0;
+}
+.quizFrame .quizSummary b {
+  max-width: min(340px, 100%);
+}
+.quizFrame .quizReferenceAnswer {
+  padding: 10px 13px;
+}
+.quizGenerate label,
+.quizGenerating {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #354978;
+  cursor: pointer;
+}
+.quizGenerate small {
+  margin-top: 7px;
+}
+.quizGenerating {
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #ecf1ff;
+  border-radius: 12px;
+  margin-bottom: 15px;
+}
+.scopeSettings small[role="alert"] {
+  color: #9f3655;
+}
+.quizFrame .btn.primary:hover,
+.quizSetup .btn.primary:hover {
+  background: #4655ce;
+  color: white;
+}
+.quizFrame .quizQuestionCard .quizFeedback strong {
+  font-size: 13px;
+}
+
+@container (min-width: 690px) and (max-width: 900px) {
+  .quizFrame .quizWorkspace {
+    grid-template-columns: minmax(0, 1fr) 230px;
+    gap: 14px;
+  }
+  .quizFrame .quizSide {
+    padding: 14px;
+  }
+  .quizFrame .quizQuestionCard {
+    padding: 20px;
+  }
+}

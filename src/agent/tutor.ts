@@ -1,8 +1,15 @@
-import { studyDeck, cardQuiz, duplicate, diverse } from "./deck.ts";
+import { studyDeck, cardQuiz, duplicate } from "./deck.ts";
 import type { Item, State } from "../core.ts";
 import { normalize } from "../retrieve.ts";
 import { activeExamSignals } from "./exam-signals.ts";
-import type { QuizQuestion, QuizSession } from "./types.ts";
+import { canonical, genericQuestion } from "./facts.ts";
+import { quizPages, quizRequest, scopeLabel } from "./quizScope.ts";
+import type {
+  ExamSignal,
+  QuizOptions,
+  QuizQuestion,
+  QuizSession,
+} from "./types.ts";
 
 function hash(value: string) {
   let result = 2166136261;
@@ -21,15 +28,16 @@ const typeLabel = {
 };
 
 export function questionFromSignal(
-  signal: {
-    id: string;
-    title: string;
-    summary: string;
-    keywords: string[];
-    evidence: { key: string }[];
-  },
+  signal: ExamSignal,
   index: number,
 ): QuizQuestion | null {
+  // Some older summaries labelled subject examples as question types.
+  if (
+    signal.kind === "review_basis" ||
+    (signal.kind === "question_type" &&
+      !/候选|示例|例题|举例/.test(signal.title))
+  )
+    return null;
   const base = {
     id: "q" + index + "_" + hash(signal.title),
     topic: signal.title,
@@ -41,21 +49,21 @@ export function questionFromSignal(
       ...base,
       type: "short",
       question:
-        "老师把随机森林与 GBDT 的对比列为简答题候选。请至少从并行性、树之间的依赖关系、样本权重和最终输出四个方面说明区别。",
+        "请比较随机森林与 GBDT 的训练方式。各棵树能否并行训练？每棵树拟合什么目标？最后怎样合并预测结果？",
       answer:
-        "随机森林可并行训练，各树相对独立，最终投票或取平均；GBDT 串行训练，后一棵树依赖前面模型的误差，最终累加各树结果。随机森林通过有放回采样，样本权重基本相同；GBDT 的样本权重由上一轮误差决定。",
+        "随机森林通常对训练集进行有放回采样，各树相对独立地拟合原始标签，可并行训练，最终投票或取平均。GBDT 逐轮串行训练，新树拟合当前损失对模型输出的负梯度，平方损失下对应残差。各树的输出按学习率缩放后逐轮累加。",
       keyPoints: [
         "并行|独立",
         "投票|平均",
         "串行|依赖|上一轮|上一棵",
         "累加|相加|累计|残差",
-        "样本权重|权重|权值",
-        "误差|残差",
+        "有放回|采样|抽样|原始标签",
+        "负梯度|误差|残差",
       ],
-      hint: "按“怎么训练、树之间有没有关系、样本怎么加权、最后怎么合成”四个维度回答。",
+      hint: "想一想，训练第 2 棵树之前，是否需要知道第 1 棵树的预测结果？",
     };
   }
-  if (/ROC/i.test(signal.title)) {
+  if (/\bROC\b/i.test(signal.title)) {
     return {
       ...base,
       type: "short",
@@ -98,7 +106,7 @@ export function questionFromSignal(
       ...base,
       type: "short",
       question:
-        "操作系统期末把进程同步与互斥列为大题。请说明互斥关系与同步关系分别解决什么问题、对应信号量通常怎样设置初值，并各举一个例子。",
+        "请说明进程互斥关系与同步关系分别解决什么问题、对应信号量通常怎样设置初值，并各举一个例子。",
       answer:
         "互斥解决多个进程不能同时访问同一临界资源的问题，互斥信号量通常初值为 1，例如缓冲区同一时刻只允许一个进程读写。同步解决进程执行的先后次序或资源数量约束，同步信号量初值由初始可用资源数或等待关系决定，例如缓冲区为空时 empty=N、full=0；前驱未完成时后继先 P 等待，前驱完成后 V 通知。",
       keyPoints: [
@@ -128,18 +136,6 @@ export function questionFromSignal(
         "盘块数|磁盘.*块|IO",
       ],
       hint: "从文件偏移、文件末尾、请求范围、缓存命中和预读策略五个方面检查。",
-    };
-  }
-  if (/简单计算|复杂.*公式/.test(signal.title)) {
-    return {
-      ...base,
-      type: "true_false",
-      question:
-        "判断：既然课程覆盖很多机器学习公式，考试复习时应优先逐字背诵所有复杂推导和复杂公式。",
-      options: ["正确", "错误"],
-      answer: "错误",
-      keyPoints: ["错误", "简单计算", "理解", "适用条件"],
-      hint: "回忆老师对简答题计算量和复杂公式的原话。",
     };
   }
   if (/非线性|预处理/.test(signal.title)) {
@@ -176,149 +172,222 @@ export function questionFromSignal(
       hint: "看输出空间是连续数值还是类别标签。",
     };
   }
-  if (/题型/.test(signal.title)) {
-    return {
-      ...base,
-      type: "choice",
-      question: "老师明确提到的考试题型包括哪些？（多选）",
-      options: [
-        "A. 单选题",
-        "B. 多选题",
-        "C. 判断题",
-        "D. 简答题",
-        "E. 上机编程题",
-      ],
-      answer: "A、B、C、D",
-      keyPoints: ["A", "B", "C", "D"],
-      hint: "老师明确说不要求带电脑现场编程。",
-    };
-  }
-  if (/课件.*复习依据/.test(signal.title)) {
-    return {
-      ...base,
-      type: "true_false",
-      question:
-        "判断：这门课有指定教材，复习时应以推荐教材而不是课件为主要依据。",
-      options: ["正确", "错误"],
-      answer: "错误",
-      keyPoints: ["课件为主", "没有指定教材"],
-      hint: "回忆老师对教材和课件关系的说明。",
-    };
-  }
   return null;
 }
 
-function fallbackQuestions(
-  all: Item[],
-  state: State,
-  topic: string,
-): QuizQuestion[] {
-  const cards = studyDeck(all, state)
-    .filter(
-      (x) =>
-        x.question &&
-        x.answer &&
-        ["pdf", "pptx", "docx", "md"].includes(x.d.ext) &&
-        x.title.length >= 3 &&
-        x.title.length <= 42 &&
-        !/[？?]$|^(?:为什么|如何|怎么|请大家|What\s)/i.test(x.title) &&
-        !/^\d{4}-\d{4}|fang\s*yu|期中复习/i.test(x.title) &&
-        !/^(?:主要内容|主要知识点|课程主要内容|本节小结|复习|随堂练习|基本原理部分|操作系统)$/.test(
-          x.title.replace(/\s/g, ""),
-        ) &&
-        (!topic ||
-          normalize([x.title, x.question, x.answer].join(" ")).includes(
-            normalize(topic),
-          )) &&
-        x.d.course !== "实验" &&
-        !/自动自测|精选自测|字幕|逐字稿|实验报告|实验[一二三四五六七八九十\d]|guidance/i.test(
-          x.d.name + " " + x.d.course,
-        ),
+// Match what the question actually tests. A label like “简答题” or an
+// academic example involving exam scores is not itself a reason to reject it.
+export function examLogistics(task: Pick<QuizQuestion, "question" | "answer">) {
+  const text = (task.question + "\n" + task.answer).replace(/[^\S\n]/g, "");
+  return (
+    /(?:考试|期末|期中|试卷|考核).{0,12}(?:题型|题量|开卷|闭卷|占比|占总评|分值|分数分配|时间安排|地点|范围|形式|方式|带电脑|现场编程)/.test(
+      text,
+    ) ||
+    /(?:有哪些|包括哪些|哪几种|什么)题型|(?:单选|多选)题?[、，,和或及](?:单选|多选|判断|简答)题?/.test(
+      text,
+    ) ||
+    /(?:指定教材|复习依据|复习范围|复习资料|考试安排|考核要求|考试要求)|复习.{0,15}(?:以.+为主|背诵|背公式|看课件)|(?:考试|期末|老师).{0,14}(?:要不要背|需要背|要求背|不用背|不考|考哪些|会考什么)/.test(
+      text,
     )
-    .sort(
-      (a, b) =>
-        Number(!!b.m.wrong) - Number(!!a.m.wrong) ||
-        Number(b.seen) - Number(a.seen),
-    );
-  return diverse(cards.map(cardQuiz));
+  );
 }
+
+export const quizFingerprint = (q: QuizQuestion) => hash(canonical(q.question));
 
 export function buildQuiz(
   all: Item[],
   state: State,
-  options: { count?: number; topic?: string } = {},
+  options: QuizOptions = {},
 ): QuizSession {
-  const count = Math.min(8, Math.max(1, options.count || 5));
-  const topic = options.topic?.trim() || "";
-  let signals = activeExamSignals(state);
-  if (topic)
-    signals = signals.filter((signal) =>
-      normalize(
-        signal.title + " " + signal.summary + " " + signal.keywords.join(" "),
-      ).includes(normalize(topic)),
-    );
-  const priority = signals.slice().sort((a, b) => {
-    const order = (title: string) =>
-      /随机森林/.test(title)
-        ? 0
-        : /ROC/i.test(title)
-          ? 1
-          : /同步与互斥|PV\s*操作/.test(title)
-            ? 2
-            : /一定会考|最后几次课/.test(title)
-              ? 3
-              : /简单计算/.test(title)
-                ? 4
-                : /非线性/.test(title)
-                  ? 5
-                  : /近期作业/.test(title)
-                    ? 6
-                    : /进程管理.*文件管理|进程切换/.test(title)
-                      ? 7
-                      : /回归.*分类/.test(title)
-                        ? 8
-                        : /题型/.test(title)
-                          ? 9
-                          : 10;
-    return order(a.title) - order(b.title);
-  });
-  const questions: QuizQuestion[] = [];
-  const deferred: QuizQuestion[] = [];
+  const count = Math.min(20, Math.max(1, Math.floor(options.count || 5)));
+  const topic = normalize(options.topic?.trim() || "");
+  const { ranges } = options;
+  const mode = ranges ? "materials" : options.mode || "mixed";
   const previous = state.agent?.quiz;
-  const solved = new Set(
-    previous?.status === "finished"
-      ? previous.answers
-          .filter((a) => a.correct)
-          .map(
-            (a) =>
-              previous.questions.find((q) => q.id === a.questionId)?.question,
-          )
-      : [],
-  );
-  const seen = new Set<string>();
-  function add(question: QuizQuestion) {
-    const key = normalize(question.question);
-    if (
-      !key ||
-      seen.has(key) ||
-      questions.some((x) => duplicate(x, question)) ||
-      deferred.some((x) => duplicate(x, question))
-    )
-      return;
-    seen.add(key);
-    (solved.has(question.question) ? deferred : questions).push(question);
+
+  const recent = [
+    ...new Set([
+      ...(previous?.questions || []).map(quizFingerprint),
+      ...(previous?.recent || []),
+    ]),
+  ].slice(0, 120);
+  const pool: {
+    task: QuizQuestion;
+    group: string;
+    priority: number;
+    age: number;
+    topicKey: string;
+  }[] = [];
+  function add(task: QuizQuestion, group: string, priority: number) {
+    if (examLogistics(task)) return;
+    const age = recent.indexOf(quizFingerprint(task));
+    pool.push({
+      task,
+      group,
+      priority,
+      topicKey: canonical(task.topic),
+      age: age < 0 ? Infinity : age,
+    });
   }
-  for (const [index, signal] of priority.entries()) {
-    const question = questionFromSignal(signal, index);
-    if (question) add(question);
-    if (questions.length >= count) break;
+  if (mode !== "materials") {
+    activeExamSignals(state).forEach((signal, i) => {
+      if (
+        topic &&
+        !normalize(
+          [signal.title, signal.summary, ...signal.keywords].join(" "),
+        ).includes(topic)
+      )
+        return;
+      const task = questionFromSignal(signal, i);
+      if (task)
+        add(
+          task,
+          "signals",
+          signal.kind === "candidate_question"
+            ? 0
+            : signal.kind === "candidate_topic"
+              ? 1
+              : 4,
+        );
+    });
   }
-  if (questions.length < count)
-    for (const question of fallbackQuestions(all, state, topic)) {
-      add(question);
-      if (questions.length >= count) break;
+  if (mode !== "signals") {
+    const pages = quizPages(all, state, ranges);
+    for (const card of studyDeck(pages, state)) {
+      const q = cardQuiz(card);
+      if (
+        !q.question.trim() ||
+        !q.answer.trim() ||
+        genericQuestion(q.question) ||
+        (topic &&
+          !normalize([q.topic, q.question, q.answer].join(" ")).includes(topic))
+      )
+        continue;
+      // Fragments and broken OCR symbols are not usable reference answers.
+      if (
+        /[�\uE000-\uF8FF]/.test(q.question + q.answer) ||
+        /\b(?:is|are|that|then|of|the|and|which|to|from|for|with|or|by|on)$/i.test(
+          q.answer.trim(),
+        ) ||
+        (/^(?:课件中，哪一项对应|根据这段描述判断对应的概念|哪一个概念符合描述)/.test(
+          q.question,
+        ) &&
+          canonical(q.question.split(/[“：]/)[1] || "").length < 18)
+      )
+        continue;
+      const range = ranges?.find(
+        (r) => r.docId === card.d.id && card.i >= r.from && card.i <= r.to,
+      );
+      const priority =
+        card.m.question || card.card?.nodeId
+          ? -6
+          : /^(?:课件中，哪一项对应|根据这段描述判断对应的概念|哪一个概念符合描述)/.test(
+                q.question,
+              )
+            ? 4
+            : q.exactFormula
+              ? 3
+              : 1;
+      add(q, range ? JSON.stringify(range) : card.d.id, priority);
     }
-  return quizSession([...questions, ...deferred].slice(0, count));
+  }
+  const questions: QuizQuestion[] = [];
+  const groups = new Map<string, number>(),
+    angles = new Map<string, number>(),
+    topics = new Map<string, number>();
+  const bump = (map: Map<string, number>, key: string) =>
+    map.set(key, (map.get(key) || 0) + 1);
+  // Round-robin across selected chapters. Within a chapter prefer new angles,
+  // different topics and unseen questions, including previously skipped sets.
+  const used = new Set<string>();
+  while (questions.length < count && pool.length) {
+    let best = -1,
+      cost = Infinity;
+    for (const [
+      i,
+      { task, group, priority, age, topicKey },
+    ] of pool.entries()) {
+      const score =
+        (age === Infinity ? 0 : 10000 - age) +
+        (groups.get(group) || 0) * 100 +
+        (topics.get(topicKey) || 0) * 15 +
+        (angles.get(task.angle || task.type) || 0) * 2 +
+        priority;
+      if (score < cost) {
+        best = i;
+        cost = score;
+      }
+    }
+    const { task, group } = pool.splice(best, 1)[0];
+    const key = quizFingerprint(task);
+    if (used.has(key) || questions.some((x) => duplicate(x, task))) continue;
+    used.add(key);
+    questions.push(task);
+    bump(groups, group);
+    bump(topics, canonical(task.topic));
+    bump(angles, task.angle || task.type);
+  }
+  return {
+    ...quizSession(questions),
+    options: { ...options, mode, count },
+    recent,
+  };
+}
+
+// Old sessions store the full text of each question. Rebuild only ungraded
+// logistics slots, without changing the IDs of the other cards or their drafts.
+export function restoreQuiz(state: State, getItems: () => Item[]): State {
+  const quiz = state.agent?.quiz;
+  if (quiz?.status !== "answering") return state;
+  const graded = new Set(
+    quiz.answers.filter((a) => !a.skipped).map((a) => a.questionId),
+  );
+  const invalid = new Set(
+    quiz.questions
+      .filter((q) => !graded.has(q.id) && examLogistics(q))
+      .map((q) => q.id),
+  );
+  if (!invalid.size) return state;
+  const all = getItems();
+  if (!all.length) return state;
+  // Legacy sessions have no scope metadata. Replace teacher examples only
+  // with examples from the saved classroom signals in that case.
+  const options =
+    quiz.options ??
+    (quiz.questions.every((q) => !invalid.has(q.id) || q.signalId)
+      ? { mode: "signals" as const }
+      : {});
+  const pool = buildQuiz(all, state, {
+    ...options,
+    count: 20,
+  }).questions.filter(
+    (q) =>
+      !quiz.questions.some(
+        (old) =>
+          old.id === q.id ||
+          (q.signalId && old.signalId === q.signalId) ||
+          duplicate(old, q),
+      ),
+  );
+  const questions: QuizQuestion[] = [];
+  let index = 0;
+  for (const [i, q] of quiz.questions.entries()) {
+    if (i === quiz.index) index = questions.length;
+    if (!invalid.has(q.id)) questions.push(q);
+    else if (pool.length) {
+      const match = pool.findIndex((item) => !!item.signalId === !!q.signalId);
+      questions.push(pool.splice(Math.max(0, match), 1)[0]);
+    }
+  }
+  const next: QuizSession = {
+    ...quiz,
+    questions,
+    answers: quiz.answers.filter((a) => !invalid.has(a.questionId)),
+    deferred: quiz.deferred?.filter((id) => !invalid.has(id)),
+    index: Math.max(0, Math.min(index, questions.length - 1)),
+    status: questions.length ? "answering" : "finished",
+  };
+  return { ...state, agent: { ...state.agent, quiz: next } };
 }
 
 export function quizSession(
@@ -349,9 +418,11 @@ export function questionText(
 
 export function startQuizText(session: QuizSession) {
   if (!session.questions.length)
-    return "当前没有可用于出题的重点。请先检索并保存一些课堂考情线索或复习卡片。";
+    return session.options?.ranges?.length === 0
+      ? "没有唯一匹配到指定章节。请在“模拟作答”里选择课件和页码，原练习已保留。"
+      : "这个范围还没有可用题目。可以扩大范围或给课件补充自测题。";
   return (
-    `已根据课堂考情线索和当前复习资料生成 ${session.questions.length} 道模拟题。建议点左侧“模拟作答”进入专用页面；也可以直接在这里回答。\n\n` +
+    `已按「${scopeLabel(session.options)}」生成 ${session.questions.length} 道模拟题。${session.questions.length < (session.options?.count || 0) ? "范围内可用的不同题目不足，已按实际数量出题。" : ""}建议点左侧“模拟作答”进入专用页面；也可以直接在这里回答。\n\n` +
     questionText(session.questions[0], 0, session.questions.length)
   );
 }
@@ -432,6 +503,7 @@ export function gradeQuizAnswer(question: QuizQuestion, input: string) {
 }
 
 export function isQuizResponse(session: QuizSession, input: string) {
+  if (quizRequest.test(input)) return false;
   const command = input.trim().replace(/[。！!\s]/g, "");
   if (
     /^(?:提示|给点提示|不知道方向|跳过|不会|不知道|没思路|退出|结束|停止)(?:模拟|测验|练习)?$/.test(
@@ -448,7 +520,11 @@ export function isQuizResponse(session: QuizSession, input: string) {
   )
     return false;
   const question = session.questions[session.index];
-  if (!question) return false;
+  if (
+    !question ||
+    session.answers.some((a) => a.questionId === question.id && !a.skipped)
+  )
+    return false;
   const answer = clean(input);
   if (question.type === "choice")
     return (
@@ -468,9 +544,11 @@ export function answerQuiz(
   input: string,
   now = Date.now(),
   modelGrade?: { score: number; correct: boolean; feedback: string },
+  stay = false,
 ) {
   const command = input.trim();
   if (
+    !stay &&
     /^(?:退出|结束|停止)(?:模拟|测验|练习)$/.test(
       command.replace(/[。！!\s]/g, ""),
     )
@@ -483,11 +561,23 @@ export function answerQuiz(
   const question = session.questions[session.index];
   if (!question)
     return { session, reply: "当前没有待回答的题目。", finished: true };
-  if (/^(?:提示|给点提示|不知道方向)$/.test(command.replace(/[。！!\s]/g, "")))
+  if (
+    !stay &&
+    /^(?:提示|给点提示|不知道方向)$/.test(command.replace(/[。！!\s]/g, ""))
+  )
     return { session, reply: `提示：${question.hint}`, finished: false };
-  const skipped = /^(?:跳过|不会|不知道|没思路)$/.test(
-    command.replace(/[。！!\s]/g, ""),
-  );
+  const skipped =
+    !stay &&
+    /^(?:跳过|不会|不知道|没思路)$/.test(command.replace(/[。！!\s]/g, ""));
+  if (
+    session.status === "finished" ||
+    session.answers.some((a) => a.questionId === question.id && !a.skipped)
+  )
+    return {
+      session,
+      reply: "这道题已提交，请选择其他未答题。",
+      finished: session.status === "finished",
+    };
   const result = skipped
     ? { score: 0, correct: false }
     : modelGrade || gradeQuizAnswer(question, command);
@@ -510,14 +600,24 @@ export function answerQuiz(
     feedback,
     at: now,
   };
-  const answers = [...session.answers, answer];
-  const index = session.index + 1;
-  const finished = index >= session.questions.length;
+  const answers = [
+    ...session.answers.filter((a) => a.questionId !== question.id),
+    answer,
+  ];
+  const pending = session.questions
+    .map((q, i) => ({ q, i }))
+    .filter(({ q }) => !answers.some((a) => a.questionId === q.id));
+  const finished = !stay && !pending.length;
+  const index = stay
+    ? session.index
+    : ((pending.find((x) => x.i > session.index) || pending[0])?.i ??
+      session.questions.length);
   const next: QuizSession = {
     ...session,
     status: finished ? "finished" : "answering",
     index,
     answers,
+    deferred: session.deferred?.filter((id) => id !== question.id),
     updatedAt: now,
   };
   let reply = `${feedback}\n\n**参考作答：** ${question.answer}`;
@@ -536,7 +636,7 @@ export function answerQuiz(
       (weak.length
         ? `\n建议回看：${weak.join("、")}。`
         : "\n重点掌握得不错，可以换一组题继续。");
-  } else {
+  } else if (!stay) {
     reply += `\n\n---\n\n${questionText(next.questions[index], index, next.questions.length)}`;
   }
   return { session: next, reply, finished };
