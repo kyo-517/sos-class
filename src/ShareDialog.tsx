@@ -80,9 +80,7 @@ async function transfer(
         referrerPolicy: "no-referrer",
         headers: {
           ...(connected ? { "X-Study": "1" } : { "X-SOS-Class": "1" }),
-          ...(!connected && token
-            ? { Authorization: "Bearer " + token }
-            : {}),
+          ...(!connected && token ? { Authorization: "Bearer " + token } : {}),
         },
         body: file,
         signal: AbortSignal.timeout(1800000),
@@ -104,7 +102,7 @@ async function transfer(
       res.status === 413
         ? "超出中转站限制，请分批或使用离线分享"
         : res.status === 404
-          ? "领取名额已满、已过期或分享码有误"
+          ? "未找到可领取的资料包，请核对完整分享码和中转站，或联系分享者确认状态"
           : res.status === 403
             ? "请检查上传口令与站点授权"
             : "中转站暂不可用",
@@ -332,7 +330,8 @@ export function Share() {
   const site = connected ? (
     <>
       <small>
-        已配置中转站 · {a.config.relay?.origin} · 24 小时内最多 10 人领取
+        已配置中转站 · {a.config.relay?.origin}
+        {receive && " · 可直接领取"}
       </small>
       <button type="button" className="more" onClick={() => setCustom(true)}>
         使用其他中转站
@@ -349,8 +348,19 @@ export function Share() {
         />
       </label>
       <small>
-        仅使用可信站点。最多 10 位接收者，每人可独立续传；24
-        小时内名额用完或到期失效。
+        仅使用可信站点。有效期和领取人数由中转站设置。
+        {receive && a.config.relay && (
+          <button
+            type="button"
+            className="more"
+            onClick={() => {
+              setCustom(false);
+              notice("");
+            }}
+          >
+            恢复已配置的中转站
+          </button>
+        )}
       </small>
     </>
   );
@@ -441,7 +451,7 @@ export function Share() {
           <h3>{online ? "多人分享码已生成" : "加密资料包已生成"}</h3>
           <small>
             {online
-              ? "最多 10 人可领取，每人独立续传；24 小时内名额用完或到期失效。"
+              ? "有效期和领取人数由中转站设置。请只发给有权领取的同学。"
               : "请确认 .sosclass 下载完成，并将文件和解锁码分开发送。关闭窗口前请保存解锁码。"}
           </small>
           <input

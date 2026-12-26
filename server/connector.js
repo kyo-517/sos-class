@@ -25,7 +25,13 @@ export function connector(home, bundled = path.resolve("relay-public")) {
     local && fs.existsSync(path.join(own, "upload.key"))
       ? read("upload.key")
       : "";
-  const info = { origin, send: !!key };
+  const info = {
+    origin,
+    send: !!key,
+    clientVersion: JSON.parse(
+      fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ).version,
+  };
   // A retry of the local download reuses this recipient's claim. The relay
   // lets only this connector resume that claim, including after a reset.
   const claims = new Map();

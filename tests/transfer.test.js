@@ -199,3 +199,23 @@ test(
     assert.equal(again.status, 404);
   },
 );
+
+test("portable relay is ready to receive without any local credentials", (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "sos-receiver-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bundled = path.resolve("tools/portable/relay-public");
+  const client = connector(home, bundled);
+  assert.equal(client.info.send, false);
+  assert.equal(
+    client.info.origin,
+    readFileSync(path.join(bundled, "origin"), "utf8").trim(),
+  );
+  assert.equal(
+    client.info.clientVersion,
+    JSON.parse(readFileSync("package.json", "utf8")).version,
+  );
+  assert.match(
+    readFileSync(path.join(bundled, "cert.pem"), "utf8"),
+    /^-----BEGIN CERTIFICATE-----/,
+  );
+});

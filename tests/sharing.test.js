@@ -310,3 +310,47 @@ test("default relay allows ten independently bound recipients and refuses the el
   }
   assert.equal((await take(claims[0])).status, 404);
 });
+
+test("管理员固定的密文可不限人数领取、跨重启续传和撤销", async (t) => {
+  const pinnedDir = mkdtempSync(path.join(os.tmpdir(), "pinned-"));
+  t.after(() => rmSync(pinnedDir, { recursive: true, force: true }));
+  const id = randomBytes(12).toString("base64url");
+  const file = path.join(pinnedDir, id);
+  const bytes = Buffer.concat([Buffer.from("SOS2"), randomBytes(100)]);
+  writeFileSync(file, bytes);
+  const token = randomBytes(24).toString("hex");
+  for (let round = 0; round < 2; round++) {
+    const server = createRelay(token, 0, { pinnedDir }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/v1/packs/${id}/take`;
+      const take = (headers = {}) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "X-SOS-Class": "1", ...headers },
+        });
+      for (let i = 0; i < 12; i++) {
+        const claim = { "X-Claim": randomBytes(24).toString("hex") };
+        const r = await take({ ...claim, "X-Offset": String(round) });
+        assert.equal(r.status, 200);
+        assert.deepEqual(
+          Buffer.from(await r.arrayBuffer()),
+          bytes.subarray(round),
+        );
+        assert.equal(
+          (await take({ ...claim, "X-Offset": String(bytes.length) })).status,
+          204,
+        );
+      }
+      assert.deepEqual(Buffer.from(await (await take()).arrayBuffer()), bytes);
+      if (round) {
+        rmSync(file);
+        assert.equal((await take()).status, 404);
+        symlinkSync(import.meta.filename, file);
+        assert.equal((await take()).status, 404);
+      }
+    } finally {
+      server.close();
+    }
+  }
+});

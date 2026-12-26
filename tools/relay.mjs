@@ -18,6 +18,18 @@ export function createRelay(token, ttl = 86400000, options = {}) {
   )
     throw Error("每码领取人数上限须为 1–100 的整数");
   const packs = new Map();
+  // Only the operator can place ciphertext here. Public uploads stay temporary.
+  function pinned(id) {
+    if (!options.pinnedDir) return;
+    const file = path.join(options.pinnedDir, id);
+    try {
+      const stat = fs.lstatSync(file);
+      if (stat.isFile() && stat.size >= 33 && stat.size <= limit)
+        return { file, size: stat.size };
+    } catch {
+      // A removed file revokes the code immediately.
+    }
+  }
   const uploads = new Map();
   const block = 4 * 1024 ** 2;
   const limit =
@@ -80,47 +92,40 @@ export function createRelay(token, ttl = 86400000, options = {}) {
     expire();
     const match = /^\/v1\/packs\/([\w-]{16})\/take$/.exec(req.url);
     if (match) {
-      const data = packs.get(match[1]);
+      const data = packs.get(match[1]) ?? pinned(match[1]);
       if (!data) return end(404);
       const claim = req.headers["x-claim"];
-      if (claim) {
-        if (!/^[a-f0-9]{48}$/.test(claim)) return end(400);
-        const start = Number(req.headers["x-offset"]);
-        if (!Number.isSafeInteger(start) || start < 0 || start > data.size)
-          return end(400);
-        let receiver = data.claims.get(claim);
+      const start = claim ? Number(req.headers["x-offset"]) : 0;
+      if (claim && !/^[a-f0-9]{48}$/.test(claim)) return end(400);
+      if (!Number.isSafeInteger(start) || start < 0 || start > data.size)
+        return end(400);
+
+      // Pinned packs support stateless retries, even after a server restart.
+      let receiver;
+      if (data.claims) {
+        const key = claim || "guest:" + randomBytes(24).toString("hex");
+        receiver = data.claims.get(key);
         if (!receiver) {
           if (start !== 0 || data.claims.size >= maxRecipients) return end(404);
           receiver = { complete: false };
-          data.claims.set(claim, receiver);
+          data.claims.set(key, receiver);
         }
-        if (start === data.size) {
-          receiver.complete = true;
-          reclaim(match[1], data);
-          return end(204);
-        }
-        res.setHeader("Content-Type", "application/octet-stream");
-        res.setHeader("Content-Length", data.size - start);
-        res.setHeader("X-Offset", start);
-        try {
-          await pipeline(fs.createReadStream(data.file, { start }), res);
-        } catch {
-          res.destroy();
-        }
-        return;
       }
-      // Old clients do not send a claim. Each request still occupies one of
-      // the recipient slots, but cannot resume elsewhere.
-      if (data.claims.size >= maxRecipients) return end(404);
-      const guest = "guest:" + randomBytes(24).toString("hex");
-      const receiver = { complete: false };
-      data.claims.set(guest, receiver);
-      res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Content-Length", data.size);
-      try {
-        await pipeline(fs.createReadStream(data.file), res);
+      function complete() {
+        if (!receiver) return;
         receiver.complete = true;
         reclaim(match[1], data);
+      }
+      if (start === data.size) {
+        complete();
+        return end(204);
+      }
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", data.size - start);
+      if (claim) res.setHeader("X-Offset", start);
+      try {
+        await pipeline(fs.createReadStream(data.file, { start }), res);
+        if (!claim) complete();
       } catch {
         res.destroy();
       }

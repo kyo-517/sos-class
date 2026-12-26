@@ -1,21 +1,31 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const url = "http://127.0.0.1:" + (process.env.PORT || 4317);
+const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 async function running() {
   try {
     const response = await fetch(url + "/api/spaces", {
       redirect: "error",
       signal: AbortSignal.timeout(1500),
     });
-    return Array.isArray((await response.json()).spaces);
+    const config = await response.json();
+    return Array.isArray(config.spaces) && config;
   } catch {
     return false;
   }
 }
 let server;
-if (!(await running())) {
+const existing = await running();
+if (existing && existing.relay?.clientVersion !== version) {
+  console.error(
+    "检测到其他版本正在运行。请在原启动窗口按 Ctrl+C 停止服务，再重新启动新版 SOS Class。",
+  );
+  process.exit(1);
+}
+if (!existing) {
   server = spawn(process.execPath, ["server/index.js"], { stdio: "inherit" });
   server.on("exit", (code) => {
     process.exitCode = code ?? 0;

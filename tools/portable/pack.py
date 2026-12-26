@@ -53,6 +53,12 @@ def package(target):
         shutil.copyfile(file, to)
     for file in ["README.md","LICENSE","package.json","tools/README.md","tools/configuration.md","tools/relay.mjs","tools/agent.mjs"]:
         copy(file)
+    # Only ship the public, receive-only configuration.
+    for name in ("origin", "cert.pem"):
+        source = Path("tools/portable/relay-public") / name
+        if source.is_symlink() or b"PRIVATE KEY" in source.read_bytes():
+            raise ValueError("Invalid public relay configuration")
+        copy(source, Path("relay-public") / name)
     copy("tools/sos-class")
     (stage / "tools/sos-class").chmod(0o755)
     for file in ["launch.mjs","START.txt"]:
