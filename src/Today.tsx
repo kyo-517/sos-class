@@ -60,7 +60,7 @@ export function Today() {
     .map((d) => find(d.id + ":" + s.progress[d.id].p))
     .filter((x): x is Item => !!x);
   const last = s.studio?.last;
-  const wrongs = a.all.filter(
+  const wrongs = a.deck.filter(
     (x) => wrong(x) && !omitted(s, x.d, x.i) && role(x.d, s) !== "仅阅读",
   );
   const weak = wrongs.find((x) => !x.m.due || x.m.due <= a.now);

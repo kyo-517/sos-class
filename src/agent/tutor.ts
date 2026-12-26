@@ -1,3 +1,4 @@
+import { studyDeck, cardQuiz, duplicate, diverse } from "./deck.ts";
 import type { Item, State } from "../core.ts";
 import { normalize } from "../retrieve.ts";
 import { activeExamSignals } from "./exam-signals.ts";
@@ -19,7 +20,7 @@ const typeLabel = {
   calculation: "计算",
 };
 
-function questionFromSignal(
+export function questionFromSignal(
   signal: {
     id: string;
     title: string;
@@ -207,8 +208,12 @@ function questionFromSignal(
   return null;
 }
 
-function fallbackQuestions(all: Item[], count: number): QuizQuestion[] {
-  const cards = all
+function fallbackQuestions(
+  all: Item[],
+  state: State,
+  topic: string,
+): QuizQuestion[] {
+  const cards = studyDeck(all, state)
     .filter(
       (x) =>
         x.question &&
@@ -221,7 +226,10 @@ function fallbackQuestions(all: Item[], count: number): QuizQuestion[] {
         !/^(?:主要内容|主要知识点|课程主要内容|本节小结|复习|随堂练习|基本原理部分|操作系统)$/.test(
           x.title.replace(/\s/g, ""),
         ) &&
-        x.answer.length >= 14 &&
+        (!topic ||
+          normalize([x.title, x.question, x.answer].join(" ")).includes(
+            normalize(topic),
+          )) &&
         x.d.course !== "实验" &&
         !/自动自测|精选自测|字幕|逐字稿|实验报告|实验[一二三四五六七八九十\d]|guidance/i.test(
           x.d.name + " " + x.d.course,
@@ -231,22 +239,8 @@ function fallbackQuestions(all: Item[], count: number): QuizQuestion[] {
       (a, b) =>
         Number(!!b.m.wrong) - Number(!!a.m.wrong) ||
         Number(b.seen) - Number(a.seen),
-    )
-    .slice(0, count);
-  return cards.map((item, index) => ({
-    id: "q" + index + "_" + hash(item.key),
-    type: "short",
-    topic: item.title,
-    question: item.question,
-    answer: item.answer,
-    keyPoints: item.answer
-      .split(/[，。；、\s]/)
-      .map((x) => x.trim())
-      .filter((x) => x.length >= 2)
-      .slice(0, 5),
-    hint: "先回忆定义，再补充条件、公式或例子。",
-    refs: [item.key],
-  }));
+    );
+  return diverse(cards.map(cardQuiz));
 }
 
 export function buildQuiz(
@@ -289,25 +283,48 @@ export function buildQuiz(
     return order(a.title) - order(b.title);
   });
   const questions: QuizQuestion[] = [];
+  const deferred: QuizQuestion[] = [];
+  const previous = state.agent?.quiz;
+  const solved = new Set(
+    previous?.status === "finished"
+      ? previous.answers
+          .filter((a) => a.correct)
+          .map(
+            (a) =>
+              previous.questions.find((q) => q.id === a.questionId)?.question,
+          )
+      : [],
+  );
   const seen = new Set<string>();
+  function add(question: QuizQuestion) {
+    const key = normalize(question.question);
+    if (
+      !key ||
+      seen.has(key) ||
+      questions.some((x) => duplicate(x, question)) ||
+      deferred.some((x) => duplicate(x, question))
+    )
+      return;
+    seen.add(key);
+    (solved.has(question.question) ? deferred : questions).push(question);
+  }
   for (const [index, signal] of priority.entries()) {
     const question = questionFromSignal(signal, index);
-    const key = question ? normalize(question.question) : "";
-    if (question && !seen.has(key)) {
-      seen.add(key);
-      questions.push(question);
-    }
+    if (question) add(question);
     if (questions.length >= count) break;
   }
   if (questions.length < count)
-    for (const question of fallbackQuestions(all, count)) {
-      const key = normalize(question.question);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      questions.push(question);
+    for (const question of fallbackQuestions(all, state, topic)) {
+      add(question);
       if (questions.length >= count) break;
     }
-  const now = Date.now();
+  return quizSession([...questions, ...deferred].slice(0, count));
+}
+
+export function quizSession(
+  questions: QuizQuestion[],
+  now = Date.now(),
+): QuizSession {
   return {
     version: 1,
     id: now.toString(36),
@@ -352,6 +369,15 @@ function choiceLetters(value: string) {
 }
 
 export function gradeQuizAnswer(question: QuizQuestion, input: string) {
+  if (question.exactFormula) {
+    const compact = (value: string) =>
+      value
+        .trim()
+        .replace(/^\$+|\$+$/g, "")
+        .replace(/\s+/g, "");
+    const correct = compact(input) === compact(question.answer);
+    return { correct, score: Number(correct) };
+  }
   const answer = clean(input);
   if (!answer) return { score: 0, correct: false };
   if (question.type === "choice") {
@@ -369,11 +395,33 @@ export function gradeQuizAnswer(question: QuizQuestion, input: string) {
         : "";
     return { score: actual === expected ? 1 : 0, correct: actual === expected };
   }
+  if (question.ordered) {
+    const parts = input
+      .trim()
+      .split(/[、，,；;\n]|\s+(?:and|then)\s+|和|与|以及|分别是/i)
+      .map(clean)
+      .filter(Boolean);
+    const hits = question.keyPoints.filter((point, i) =>
+      point.split("|").some((x) => clean(x) === parts[i]),
+    ).length;
+    const correct =
+      parts.length === question.keyPoints.length && hits === parts.length;
+    return {
+      correct,
+      score: correct ? 1 : Math.min(0.5, hits / question.keyPoints.length),
+    };
+  }
   const hits = question.keyPoints.filter((point) =>
     point
       .split("|")
       .map(clean)
-      .some((alternative) => alternative && answer.includes(alternative)),
+      .some((alternative) => {
+        if (alternative === "监督学习" || alternative === "supervisedlearning")
+          return answer
+            .replace(/无监督学习|unsupervisedlearning/g, "")
+            .includes(alternative);
+        return alternative && answer.includes(alternative);
+      }),
   );
   const score = question.keyPoints.length
     ? hits.length / question.keyPoints.length
@@ -454,6 +502,7 @@ export function answerQuiz(
           ? "这题先跳过，下面给出参考作答。"
           : `这题没有答到主要关键点，匹配度 ${percent}%。`;
   const answer = {
+    ...(skipped ? { skipped: true } : {}),
     questionId: question.id,
     text: command,
     score: result.score,

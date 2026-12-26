@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { zipSync, strToU8 } from "fflate";
 import { parse, tutor } from "../server/agent.js";
+import { verifyModel } from "../server/model.js";
 import { demo } from "../server/demo.js";
 import { items, linked, plan, review, rank, empty } from "../src/core.ts";
 import http from "node:http";
@@ -51,21 +52,136 @@ test("retrieval, manual edges, wrong answer and schedule", () => {
   assert.equal(plan(items(docs, empty), empty, Date.now()).length, 12);
 });
 test("tutor supports a local compatible endpoint", async () => {
+  const requests = [];
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body));
     res.end(
       JSON.stringify({
+        model: "local-model-2026",
         choices: [
-          { message: { content: JSON.parse(body).messages.at(-1).content } },
+          {
+            message: {
+              content: [
+                { type: "text", text: "当前页 " },
+                { type: "text", text: "9" },
+              ],
+            },
+            finish_reason: "stop",
+          },
         ],
       }),
     );
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   try {
-    process.env.MODEL_URL = "http://127.0.0.1:" + server.address().port + "/v1";
-    assert.equal(await tutor("当前页 9", []), "当前页 9");
+    const result = await tutor("当前页 9", [], {
+      base: "http://127.0.0.1:" + server.address().port + "/v1",
+      name: "provider-alias",
+      key: "",
+    });
+    assert.deepEqual(result, { text: "当前页 9", model: "local-model-2026" });
+    assert.equal(requests[0].model, "provider-alias");
+    assert.ok(
+      requests[0].messages[0].content.includes("不要使用 Markdown 标题"),
+    );
+    assert.ok(!("enable_thinking" in requests[0]));
+  } finally {
+    server.close();
+  }
+});
+test("tutor follows common compatible-endpoint differences without vendor coupling", async () => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    if ("max_tokens" in payload) {
+      res.statusCode = 400;
+      res.setHeader("Content-Type", "application/json");
+      return res.end(
+        JSON.stringify({
+          error: {
+            message:
+              "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
+          },
+        }),
+      );
+    }
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "OK" }, finish_reason: "stop" }],
+      }),
+    );
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const result = await tutor("测试", [], {
+      base: "http://127.0.0.1:" + server.address().port + "/v1",
+      name: "reasoning-model",
+      key: "",
+    });
+    assert.equal(result.text, "OK");
+    assert.equal(result.model, "reasoning-model");
+    assert.equal(requests.length, 2);
+    assert.ok("max_tokens" in requests[0]);
+    assert.ok("max_completion_tokens" in requests[1]);
+    assert.ok(!("max_tokens" in requests[1]));
+  } finally {
+    server.close();
+  }
+});
+test("model errors describe any provider without leaking vendor-specific guidance", async () => {
+  const server = http.createServer(async (req, res) => {
+    for await (const chunk of req) void chunk;
+    res.statusCode = 429;
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        error: { code: "insufficient_quota", message: "billing limit reached" },
+      }),
+    );
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      tutor("测试", [], {
+        base: "http://127.0.0.1:" + server.address().port + "/v1",
+        name: "another-model",
+        key: "",
+      }),
+      (error) => /额度不足/.test(error.message) && !/百炼/.test(error.message),
+    );
+  } finally {
+    server.close();
+  }
+});
+test("connection test falls back to chat when a compatible gateway has no models endpoint", async () => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push({ method: req.method, url: req.url, body });
+    if (req.method === "GET" && req.url === "/v1/models") {
+      res.statusCode = 404;
+      return res.end();
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const message = await verifyModel({
+      base: "http://127.0.0.1:" + server.address().port + "/v1",
+      name: "chat-only-model",
+      key: "",
+    });
+    assert.equal(message, "连接成功，模型已返回响应");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].method, "POST");
+    assert.equal(JSON.parse(requests[1].body).model, "chat-only-model");
   } finally {
     server.close();
   }

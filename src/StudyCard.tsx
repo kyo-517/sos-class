@@ -31,6 +31,18 @@ function readableError(error: unknown) {
   return message || "没有生成成功，请重试。";
 }
 
+function cardProvenance(hasCard: boolean, savedModel: string, current: string) {
+  if (savedModel)
+    return `模型初稿由 ${savedModel} 生成，内容保存在本页，可以继续手动编辑。`;
+  if (hasCard)
+    return current
+      ? `这张学习卡已保存在本页；重新生成时会使用当前接入的模型 ${current}。`
+      : "这张学习卡已保存在本页，可以在本机继续查看和编辑。";
+  if (current)
+    return `将结合本页内容，使用当前接入的模型 ${current} 生成讲解、记忆要点和自测题。`;
+  return "接入模型后，Agent 会把课件里的概念和公式讲清楚，并生成一道自测题。";
+}
+
 export function StudyCard({ x }: { x: Item }) {
   const a = useStudy(),
     m = x.m,
@@ -42,9 +54,11 @@ export function StudyCard({ x }: { x: Item }) {
   const prebuiltQuiz = x.d.ext === "quiz";
   const question = m.question ?? (prebuiltQuiz ? x.question : "");
   const answer = m.answer ?? (prebuiltQuiz ? x.answer : "");
+  const savedModel = m.cardModel?.trim() || "";
   const hasExplanation = !!explanation;
   const hasSelfTest = !!(question.trim() || answer.trim());
   const hasCard = !!(hasExplanation || keyPoints.length || hasSelfTest);
+  const modelNote = cardProvenance(hasCard, savedModel, a.config.model);
   const readingMinutes = hasExplanation
     ? Math.max(
         1,
@@ -78,33 +92,33 @@ export function StudyCard({ x }: { x: Item }) {
         formula,
         text: rawText,
       });
-      const first = String(
-        (
-          await api("ask?space=" + a.id, {
-            prompt,
-            history: [],
-            brief: false,
-            maxTokens: 5200,
-          })
-        ).text || "",
-      );
-      let card;
+      const firstReply = await api("ask?space=" + a.id, {
+        prompt,
+        history: [],
+        brief: false,
+        maxTokens: 6500,
+      });
+      const first = String(firstReply.text || "");
+      let card,
+        generatedBy = String(firstReply.model || a.config.model || "");
       try {
         card = parseStudyCard(first);
       } catch {
-        const repaired = String(
-          (
-            await api("ask?space=" + a.id, {
-              prompt: cardRepairPrompt(first),
-              history: [],
-              brief: false,
-              maxTokens: 5200,
-            })
-          ).text || "",
-        );
+        const repairReply = await api("ask?space=" + a.id, {
+          prompt: cardRepairPrompt(first),
+          history: [],
+          brief: false,
+          maxTokens: 6500,
+        });
+        generatedBy = String(repairReply.model || generatedBy);
+        const repaired = String(repairReply.text || "");
         card = parseStudyCard(repaired);
       }
-      a.mark(x.key, card);
+      a.mark(x.key, {
+        ...card,
+        cardModel: generatedBy.trim().slice(0, 160) || undefined,
+        cardAt: Date.now(),
+      });
       flip(false);
     } catch (error) {
       setGenerationError(readableError(error));
@@ -122,11 +136,7 @@ export function StudyCard({ x }: { x: Item }) {
             Agent 学习卡
           </span>
           <h3>{cardHeading}</h3>
-          <p>
-            {a.config.model
-              ? `结合本页内容，由 ${a.config.model} 生成讲解、记忆要点和自测题。`
-              : "接入模型后，Agent 会把课件里的概念和公式讲清楚，并生成一道自测题。"}
-          </p>
+          <p>{modelNote}</p>
           {hasCard && (
             <div className="studyCardMeta" aria-label="学习卡概览">
               {hasExplanation && <span>预计阅读 {readingMinutes} 分钟</span>}

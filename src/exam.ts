@@ -427,10 +427,10 @@ export function goalItems(
           : "上轮未能定位的引用";
       })
     : q;
-  const prompt = [
-    "你在指导期末复习。先直接回答，仅在需要时给练习或检查步骤。做复习计划时按题份、范围和错题安排优先级。教材和真题不代表本次必考。只在证据缺失影响本题时说明限制。优先用简短中文，先给结论，最多三个要点，用户要求展开时除外。课堂内容按字幕概述，标明回放起始时间，不把概括或纠错猜测写成老师原话。给出本轮资料编号 [1] 等；不要把 OCR 错字当成公式。",
+  const referencePrompt = [
+    "你在指导期末复习。使用与提问者相同的语言，先直接回答，再按需给练习或检查步骤。做复习计划时按题份、范围和错题安排优先级。教材和真题不代表本次必考。只在证据缺失影响本题时说明限制。一般先给结论和最多三个关键要点；概念解释、对比或步骤类问题可以用短段落或普通编号列表展开，用户要求详细推导时不受简短限制。不要使用 Markdown 标题、表格或代码围栏。课堂内容按字幕概述，标明回放起始时间，不把概括或纠错猜测写成老师原话。给出本轮资料编号 [1] 等；不要把 OCR 错字当成公式。",
     "先核对本机索引和本轮原文。清单说明已入库范围，并不代表你已阅读全文。不能因本轮未截取某页就断言文件缺失、让用户重传，或把教材例题当成考试承诺。每个关键结论紧跟当前编号，禁止沿用旧编号。紧扣提问，不要主动追加无关考情、缺失清单或复习日程。",
-    "每项引用必须能直接支持紧邻的说法。目录、定位标签、个人笔记不能充当教材正文。题型预测标明推断并引用对应习题，无统计依据禁止猜测概率或排序；自拟例子、推导须标明。公式残缺时只概括可靠部分。以 PDF 页序为准，不推算书内页码。考纲中的多数、可能、约等限定词必须保留。回答不超过 350 字，除非用户要求详细推导。",
+    "每项引用必须能直接支持紧邻的说法。目录、定位标签、个人笔记不能充当教材正文。题型预测标明推断并引用对应习题，无统计依据禁止猜测概率或排序；自拟例子、推导须标明。公式残缺时只概括可靠部分。以 PDF 页序为准，不推算书内页码。考纲中的多数、可能、约等限定词必须保留。回答一般不超过 350 字；复杂概念、对比或步骤可用短段落、少量加粗或普通编号列表提高可读性，用户要求详细推导时可以展开。",
     /极限|洛必达|法则|定理/.test(q)
       ? "逐项核对定理条件和结论，包括原式的适用类型、定义域与非零要求。区分完整分类、方法的直接适用情形与需先变形的情形。教学建议单列，禁止把充分条件当成必要条件。不要照抄 OCR 损坏的加减号。若涉及无穷大未定式，注意正无穷加正无穷仍为正无穷。仅给代表性方法，无需穷举。"
       : "",
@@ -492,11 +492,15 @@ export function goalItems(
         t.detail,
     ),
     ...sources,
-    "参考数据结束。用户问题",
-    resolvedQuestion,
   ]
     .filter(Boolean)
     .join("\n");
+  const contextOffset = referencePrompt.length;
+  const prompt = [
+    referencePrompt,
+    "参考数据结束。用户问题",
+    resolvedQuestion,
+  ].join("\n");
   const summary = [
     map
       ? "考纲与目录"
@@ -538,6 +542,7 @@ export function goalItems(
   return {
     refs,
     prompt,
+    contextOffset,
     canExpand,
     outline: branches,
     summary,
@@ -546,6 +551,21 @@ export function goalItems(
     manifest,
     tree,
   };
+}
+
+// Insert local conversation context at the recorded boundary. Do not search for
+// delimiter text inside reference data: a course document may contain the same
+// sentence and must not be able to move the boundary or swallow the question.
+export function addContextBlocks(
+  prompt: string,
+  offset: number,
+  blocks: string[],
+) {
+  const at = Math.max(0, Math.min(offset, prompt.length));
+  const context = blocks.filter(Boolean).join("\n\n");
+  return context
+    ? prompt.slice(0, at) + "\n\n" + context + prompt.slice(at)
+    : prompt;
 }
 export function localResult(
   refs: Item[],

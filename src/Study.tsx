@@ -1,5 +1,10 @@
+import { KnowledgeReading } from "./KnowledgeReading";
+import { practiceLinks } from "./practice";
+import { NodeResources } from "./NodeResources";
+import { mastery } from "./nodeStudy";
+import { PracticeLinks } from "./PracticeLinks";
 import { stamp, readTime, replayLink, replaySource } from "./replay";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,6 +15,8 @@ import {
   Eye,
   EyeOff,
   Highlighter,
+  Settings2,
+  List,
   Network,
   NotebookPen,
   Pencil,
@@ -162,10 +169,11 @@ function PageNotes({ x }: { x: Item }) {
 }
 export function Reader() {
   const a = useStudy(),
-    x = a.active;
+    x = a.active,
+    zoom = a.readerZoom,
+    setZoom = a.setReaderZoom;
   const [tool, choose] = useState(""),
     [visible, toggle] = useState(true),
-    [zoom, setZoom] = useState(100),
     [stroke, set] = useState<Stroke>();
   const page = useRef<HTMLDivElement>(null),
     viewport = useRef<HTMLDivElement>(null),
@@ -174,6 +182,63 @@ export function Reader() {
     set(undefined);
     viewport.current?.scrollTo({ top: 0, left: 0 });
   }, [x?.key]);
+  useEffect(() => {
+    const target = a.returnTo;
+    if (target?.view !== 6 || !target.reader) return;
+    const position = target.reader,
+      returnY = target.scrollY;
+    let stopped = false,
+      observer: ResizeObserver | undefined;
+    const timers: number[] = [];
+    function place() {
+      if (stopped) return;
+      const el = viewport.current;
+      if (el) {
+        el.scrollTop = Math.min(
+          position.top,
+          Math.max(0, el.scrollHeight - el.clientHeight),
+        );
+        el.scrollLeft = Math.min(
+          position.left,
+          Math.max(0, el.scrollWidth - el.clientWidth),
+        );
+      }
+      const maxWindow = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      if (returnY <= maxWindow + 1)
+        window.scrollTo({ top: returnY, left: 0, behavior: "auto" });
+    }
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      observer?.disconnect();
+      timers.forEach((timer) => clearTimeout(timer));
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("keydown", stop);
+    }
+    place();
+    [60, 180, 400, 800, 1500, 2500].forEach((delay) =>
+      timers.push(
+        window.setTimeout(() => {
+          place();
+          if (delay === 2500) stop();
+        }, delay),
+      ),
+    );
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(place);
+      if (viewport.current) observer.observe(viewport.current);
+      if (page.current) observer.observe(page.current);
+      observer.observe(document.body);
+    }
+    window.addEventListener("wheel", stop, { passive: true, once: true });
+    window.addEventListener("pointerdown", stop, { passive: true, once: true });
+    window.addEventListener("keydown", stop, { once: true });
+    return stop;
+  }, [a.returnTo?.token]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -190,6 +255,21 @@ export function Reader() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [a]);
+  const previousPractice = a.previous?.practice;
+  const fromNode =
+    previousPractice?.view === 3 ? previousPractice.selected : undefined;
+  const relatedNodes = useMemo(
+    () =>
+      x
+        ? practiceLinks(a.all, a.state.agent?.knowledge?.nodes || [], {
+            nodeId: fromNode,
+            topic: x.title,
+            question: x.question || "",
+            refs: [x.key],
+          }).nodes
+        : [],
+    [x, a.all, a.state.agent?.knowledge, fromNode],
+  );
   if (!x) return <p>请先导入课件</p>;
   const { d, m, i } = x,
     lines = m.strokes || [];
@@ -598,16 +678,32 @@ export function Reader() {
                 {y.title}
               </button>
             ))}
-          <button
-            className="tag"
-            onClick={() => {
-              a.setFocus(x.key);
-              a.go(3);
-            }}
-          >
-            <Network size={15} />
-            查看图谱
-          </button>
+          {relatedNodes.length ? (
+            relatedNodes.map((node) => (
+              <button
+                className="tag"
+                key={node.id}
+                onClick={() => {
+                  a.setFocus("knowledge:" + node.id);
+                  a.go(3);
+                }}
+              >
+                <Network size={15} />
+                查看图谱 · {node.title}
+              </button>
+            ))
+          ) : (
+            <button
+              className="tag"
+              onClick={() => {
+                a.setFocus("search:" + x.title);
+                a.go(3);
+              }}
+            >
+              <Network size={15} />
+              查看图谱
+            </button>
+          )}
           <div className="pageNext">
             {nextPart ? (
               <>
@@ -666,19 +762,44 @@ function Tabs({
 }
 export function Review() {
   const a = useStudy(),
-    [flip, show] = useState(false),
-    [done, set] = useState<string[]>([]);
-  const [doc, filter] = useState("");
+    saved = a.practiceStart,
+    initial = saved?.view === 2 ? saved : undefined,
+    [flip, show] = useState(initial?.flip ?? false),
+    [done, set] = useState<string[]>(initial?.done ?? []),
+    [doc, filter] = useState(initial?.doc ?? ""),
+    [pin, setPin] = useState(initial?.key),
+    scope = initial?.scope;
+  const scopedNode =
+    scope &&
+    a.state.agent?.knowledge?.nodes.find((n) => n.id === initial?.nodeId);
   const mode = a.reviewMode,
-    queue = (mode === "到期复习" ? a.today : a.all).filter(
+    queue = (mode === "到期复习" ? a.today : a.deck).filter(
       (x) =>
         reviewCard(x) &&
         x.answer &&
+        (!scope || scope.includes(x.key)) &&
         !done.includes(x.key) &&
         (mode !== "错题" || wrong(x)) &&
-        (!doc || x.d.id === doc),
+        (!doc ||
+          x.d.id === doc ||
+          x.card?.refs.some((k) => k.startsWith(doc + ":"))),
     );
-  const x = queue[0];
+  // Opening a page updates seen status and can reorder today's queue.
+  const pinned =
+    pin &&
+    a.deck.find((item) => item.key === pin && item.answer && reviewCard(item));
+  const x = pinned || queue[0];
+  useLayoutEffect(() => {
+    a.practice.current = {
+      view: 2,
+      flip,
+      done,
+      doc,
+      key: x?.key,
+      scope,
+      nodeId: scopedNode?.id,
+    };
+  });
   function grade(pass: boolean) {
     a.update((s) => ({
       ...s,
@@ -688,45 +809,59 @@ export function Review() {
         { type: "review", at: Date.now(), fresh: !x.m.due && !x.m.wrong },
       ],
     }));
+    setPin(undefined);
     show(false);
     set([...done, x.key]);
   }
   return (
     <>
-      <Tabs
-        list={["到期复习", "全部卡片", "错题"]}
-        value={mode}
-        set={(v) => {
-          show(false);
-          set([]);
-          a.setReviewMode(v);
-        }}
-      />
-      <div className="row wrap between">
-        <select
-          value={doc}
-          onChange={(e) => {
-            filter(e.target.value);
-            show(false);
-            set([]);
-          }}
-        >
-          <option value="">所有课件</option>
-          {a.docs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-        <small>
-          每日新增最多 {a.state.studio?.goal ?? 12} 张 ·
-          优先复习到期卡和已读内容 · 字幕与逐字稿不自动生成闪卡
-        </small>
-      </div>
+      {scope ? (
+        <div className="row wrap between">
+          <b>{scopedNode?.title} · 专项闪卡</b>
+          <button className="btn soft" onClick={a.back}>
+            返回知识图谱
+          </button>
+        </div>
+      ) : (
+        <>
+          <Tabs
+            list={["到期复习", "全部卡片", "错题"]}
+            value={mode}
+            set={(v) => {
+              setPin(undefined);
+              show(false);
+              set([]);
+              a.setReviewMode(v);
+            }}
+          />
+          <div className="row wrap between">
+            <select
+              value={doc}
+              onChange={(e) => {
+                filter(e.target.value);
+                setPin(undefined);
+                show(false);
+                set([]);
+              }}
+            >
+              <option value="">所有课件</option>
+              {a.docs.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            <small>
+              每日新增最多 {a.state.studio?.goal ?? 12} 张 ·
+              优先复习到期卡和已读内容 · 字幕与逐字稿不自动生成闪卡
+            </small>
+          </div>
+        </>
+      )}
       <section className="panel flash">
         {!x ? (
           <>
-            <h2>本轮暂无待复习卡片</h2>
+            <h2>{scope ? "本知识点的闪卡已复习完" : "本轮暂无待复习卡片"}</h2>
             <button
               className="btn soft"
               onClick={() => {
@@ -734,14 +869,22 @@ export function Review() {
                 a.setReviewMode("全部卡片");
               }}
             >
-              复习全部卡片
+              {scope ? "再练本知识点" : "复习全部卡片"}
             </button>
           </>
         ) : (
           <>
             <div className="row between">
-              <small>{x.d.course}</small>
-              <small>本轮剩余 {queue.length} 张</small>
+              <small>
+                {x.d.course}
+                {x.card && " · " + x.card.angle}
+              </small>
+              <small>
+                本轮剩余{" "}
+                {queue.length +
+                  Number(pinned && !queue.includes(pinned) ? 1 : 0)}{" "}
+                张
+              </small>
             </div>
             <div className="face" onClick={() => show(!flip)}>
               <small>{flip ? "参考答案" : "回忆概念"}</small>
@@ -765,77 +908,23 @@ export function Review() {
                 翻转卡片
               </button>
             )}
-            <ListenHere x={x} />
-            <button className="source" onClick={() => a.jump(x)}>
-              {x.d.name} · {x.stamp || "第 " + (x.i + 1) + " 页"}{" "}
-              <ArrowRight size={15} />
-            </button>
+            {flip && x.card?.quote && (
+              <blockquote className="cardEvidence">
+                课件原文 · {x.card.quote}
+              </blockquote>
+            )}
+            <ListenHere x={a.all.find((y) => y.key === x.card?.refs[0]) || x} />
+            <PracticeLinks
+              key={x.key}
+              folded={!flip}
+              task={{
+                nodeId: scopedNode?.id || x.card?.nodeId,
+                topic: x.title,
+                question: x.question,
+                refs: x.card?.refs || [x.key],
+              }}
+            />
           </>
-        )}
-      </section>
-    </>
-  );
-}
-export function Notes() {
-  const a = useStudy(),
-    [tab, set] = useState(a.reviewMode === "错题" ? "错题" : "笔记");
-  const list = a.all.filter((x) =>
-    tab === "错题" ? wrong(x) : tab === "勾画" ? x.m.strokes?.length : x.m.note,
-  );
-  const knowledgeWrong =
-    tab === "错题"
-      ? Object.entries(a.state.agent?.knowledgeProgress || {}).flatMap(
-          ([id, mark]) => {
-            const node = a.state.agent?.knowledge?.nodes.find(
-              (x) => x.id === id,
-            );
-            return node && mark.wrong && !mark.level ? [{ node, mark }] : [];
-          },
-        )
-      : [];
-  return (
-    <>
-      <Tabs list={["笔记", "错题", "勾画"]} value={tab} set={set} />
-      <section className="panel">
-        {tab === "错题" && !!list.length && (
-          <button className="btn soft" onClick={() => a.go(2, "", "错题")}>
-            复习错题
-          </button>
-        )}
-        {list.map((x) => (
-          <button className="result" key={x.key} onClick={() => a.jump(x)}>
-            <b>{x.title}</b>
-            <small>
-              {x.d.name} · 第 {x.i + 1} 页
-            </small>
-            <p>
-              {tab === "错题"
-                ? x.question + " · 累计错误 " + x.m.wrong + " 次"
-                : tab === "笔记"
-                  ? x.m.note
-                  : x.m.strokes?.length + " 处勾画"}
-            </p>
-          </button>
-        ))}
-        {knowledgeWrong.map(({ node, mark }) => (
-          <button
-            className="result"
-            key={node.id}
-            onClick={() => {
-              a.setFocus("knowledge:" + node.id);
-              a.go(3);
-            }}
-          >
-            <b>
-              {node.kind === "formula" ? "公式 · " : "知识点 · "}
-              {node.title}
-            </b>
-            <small>知识图谱 · 累计错误 {mark.wrong} 次</small>
-            <p>{node.cue || node.summary}</p>
-          </button>
-        ))}
-        {!list.length && !knowledgeWrong.length && (
-          <p>暂无{tab}，阅读或复习后会自动汇总到这里。</p>
         )}
       </section>
     </>
@@ -845,11 +934,22 @@ export function MapView() {
   const a = useStudy(),
     graph = a.state.agent?.knowledge,
     revision = knowledgeRevision(a.all),
-    [selected, select] = useState(() =>
-      a.focus?.startsWith("knowledge:") ? a.focus.slice(10) : "",
+    saved = a.practiceStart?.view === 3 ? a.practiceStart : undefined,
+    [resourceTab, setResourceTab] = useState(saved?.tab || ""),
+    detail = useRef<HTMLDivElement>(null),
+    [showMap, setShowMap] = useState(false),
+    [directory, setDirectory] = useState(false),
+    manage = useRef<HTMLDialogElement>(null),
+    [selected, select] = useState(
+      () =>
+        saved?.selected ??
+        (a.focus?.startsWith("knowledge:") ? a.focus.slice(10) : ""),
     ),
-    [query, queryChange] = useState(""),
-    [kind, kindChange] = useState("all"),
+    [query, queryChange] = useState(
+      () =>
+        saved?.query ?? (a.focus.startsWith("search:") ? a.focus.slice(7) : ""),
+    ),
+    [kind, kindChange] = useState(saved?.kind ?? "all"),
     [busy, wait] = useState(""),
     [error, fail] = useState(""),
     [zoom, setZoom] = useState(1),
@@ -913,21 +1013,32 @@ export function MapView() {
         related: 4,
       };
       return order[a.edge.type] - order[b.edge.type];
-    })
-    .slice(0, 9);
-  const sourceItems = (node?.refs || [])
-    .map((key) => a.all.find((x) => x.key === key))
-    .filter((x): x is Item => !!x);
+    });
   const mark = node ? progress[node.id] : undefined;
-  const status = !mark
-    ? "待学"
-    : mark.wrong && !mark.level
-      ? "错题"
-      : mark.level >= 2
-        ? "已掌握"
-        : "复习中";
+  const status = mastery(mark);
+  useLayoutEffect(() => {
+    a.practice.current = {
+      view: 3,
+      selected: node?.id || "",
+      query,
+      kind,
+      tab: resourceTab,
+    };
+  });
   function chooseNode(id: string) {
+    if (!visible.some((x) => x.id === id)) {
+      queryChange("");
+      kindChange("all");
+    }
+    setResourceTab("");
+    setDirectory(false);
+    setShowMap(false);
+    if (detail.current && detail.current.getBoundingClientRect().top < 60)
+      requestAnimationFrame(() =>
+        detail.current?.scrollIntoView({ block: "start", behavior: "smooth" }),
+      );
     select(id);
+    if (id) a.setFocus("knowledge:" + id);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setEditingName(false);
@@ -1303,6 +1414,7 @@ export function MapView() {
             prompt,
             history: [],
             brief: false,
+            maxTokens: 8000,
           })
         ).text,
     )
@@ -1381,20 +1493,33 @@ export function MapView() {
       </section>
     );
 
-  const positions =
-    neighbors.length === 0
-      ? []
-      : neighbors.length === 1
-        ? [{ x: 50, y: 14, near: true }]
-        : neighbors.map((row, i) => {
-            const angle = -Math.PI / 2 + (i * 2 * Math.PI) / neighbors.length;
-            const near = row.edge.type === "formula_of" && i < 5;
-            return {
-              x: 50 + (near ? 29 : 40) * Math.cos(angle),
-              y: 50 + (near ? 31 : 41) * Math.sin(angle),
-              near,
-            };
-          });
+  // Arrange the local neighborhood around an unobstructed center.
+  // The full list remains accessible in the related topics tab.
+  const around = neighbors.slice(0, 8);
+  const slots = [
+    [],
+    [1],
+    [1, 5],
+    [1, 4, 6],
+    [0, 2, 4, 6],
+    [0, 1, 2, 4, 6],
+    [0, 1, 2, 4, 5, 6],
+    [0, 1, 2, 3, 4, 6, 7],
+    [0, 1, 2, 3, 4, 5, 6, 7],
+  ][around.length];
+  const positions = slots.map((i) => {
+    const [x, y] = [
+      [17, 16],
+      [50, 16],
+      [83, 16],
+      [83, 50],
+      [83, 84],
+      [50, 84],
+      [17, 84],
+      [17, 50],
+    ][i];
+    return { x, y };
+  });
   const edgeColor = (type: string) =>
     ({
       formula_of: "#5c6ee8",
@@ -1404,24 +1529,45 @@ export function MapView() {
       related: "#98a5bb",
     })[type] || "#98a5bb";
   return (
-    <section className="panel knowledgePanel">
-      <div className="row between wrap knowledgeTop">
-        <div>
-          <span className="eyebrow">Agent 知识库</span>
-          <h2>
-            {graph.nodes.filter((x) => x.kind !== "formula").length} 个知识点 ·{" "}
-            {graph.nodes.filter((x) => x.kind === "formula").length} 个公式
-          </h2>
-          <p>
-            点击节点沿关系记忆；公式来自资料原文，Agent
-            补充的助记与推断关系会单独标记。
-          </p>
+    <section className="knowledgePanel">
+      <div className="knowledgeTop">
+        <h1>知识图谱</h1>
+        <small>
+          {graph.nodes.filter((x) => x.kind !== "formula").length} 个知识点 ·{" "}
+          {graph.nodes.filter((x) => x.kind === "formula").length} 个公式
+        </small>
+        <button
+          className="graphManage"
+          onClick={() => manage.current?.showModal()}
+        >
+          <Settings2 size={16} />
+          管理图谱
+        </button>
+      </div>
+      <dialog className="knowledgeDialog" aria-label="管理图谱" ref={manage}>
+        <div className="dialogTitle">
+          <b>管理图谱</b>
+          <button aria-label="关闭" onClick={() => manage.current?.close()}>
+            <X size={19} />
+          </button>
         </div>
+        <p>
+          本地图谱从课件中提取概念和公式。重建会重新整理节点和关系，Agent
+          补充的助记和推断关系会单独标记。
+        </p>
+        {!graph.nodes.some((item) => item.kind === "formula") && (
+          <p className="knowledgeBusy">
+            尚未提取到可靠的公式。可在课件阅读页编辑复习卡片，校正公式后重建图谱。
+          </p>
+        )}
         <div className="row wrap">
           <button
             className="btn soft"
             disabled={!!busy}
-            onClick={() => build(false)}
+            onClick={() => {
+              manage.current?.close();
+              build(false);
+            }}
           >
             重建本地图谱
           </button>
@@ -1429,14 +1575,17 @@ export function MapView() {
             <button
               className="btn primary"
               disabled={!!busy || stale}
-              onClick={() => build(true)}
+              onClick={() => {
+                manage.current?.close();
+                build(true);
+              }}
             >
               <Sparkles size={15} />
               {graph.enhanced ? "重新让 Agent 整理" : "让 Agent 整理关系"}
             </button>
           )}
         </div>
-      </div>
+      </dialog>
       {stale && (
         <p className="alert">
           课件或公式校正已变化，当前图谱是旧版本，请重建。
@@ -1448,457 +1597,468 @@ export function MapView() {
           {error}
         </p>
       )}
-      {!graph.nodes.some((item) => item.kind === "formula") && (
-        <p className="knowledgeBusy">
-          当前资料的公式 OCR
-          置信度不足，已隐藏可能误导的公式节点。可在阅读页“编辑复习卡片”中校正公式后重建；手动校正的公式会优先进入图谱。
-        </p>
-      )}
-      <div className="knowledgeTools">
-        <input
-          value={query}
-          onChange={(e) => queryChange(e.target.value)}
-          placeholder="搜索概念、公式或符号…"
-        />
-        <div className="tabs">
-          {[
-            ["all", "全部"],
-            ["concept", "概念"],
-            ["formula", "公式"],
-            ["method", "方法"],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              className={kind === value ? "active" : ""}
-              onClick={() => kindChange(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <details className="knowledgeDirectory">
-        <summary>浏览知识点目录 · {visible.length} 项</summary>
-        <div>
-          {visible.slice(0, 120).map((item) => (
-            <button
-              key={item.id}
-              className={item.id === node?.id ? "active" : ""}
-              onClick={() => chooseNode(item.id)}
-            >
-              <i data-kind={item.kind}>
-                {item.kind === "formula"
-                  ? "∑"
-                  : item.kind === "method"
-                    ? "M"
-                    : "C"}
-              </i>
-              <span>{nodeText(item)}</span>
-            </button>
-          ))}
-        </div>
-      </details>
-      {node ? (
-        <div className="knowledgeLayout">
-          <div
-            className="knowledgeCanvas"
-            aria-label="可缩放和拖拽的知识关系图"
-            onWheel={(event) => {
-              event.preventDefault();
-              setZoom((value) =>
-                Math.max(
-                  0.65,
-                  Math.min(1.9, value + (event.deltaY < 0 ? 0.1 : -0.1)),
-                ),
-              );
-            }}
-            onPointerDown={(event) => {
-              if ((event.target as HTMLElement).closest("button")) return;
-              drag.current = {
-                x: event.clientX,
-                y: event.clientY,
-                px: pan.x,
-                py: pan.y,
-              };
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={(event) => {
-              if (!drag.current) return;
-              setPan({
-                x: drag.current.px + event.clientX - drag.current.x,
-                y: drag.current.py + event.clientY - drag.current.y,
-              });
-            }}
-            onPointerUp={() => (drag.current = undefined)}
-            onPointerCancel={() => (drag.current = undefined)}
-          >
-            <div className="knowledgeZoom">
-              <button onClick={() => setZoom((v) => Math.max(0.65, v - 0.15))}>
-                −
-              </button>
-              <span>{Math.round(zoom * 100)}%</span>
-              <button onClick={() => setZoom((v) => Math.min(1.9, v + 0.15))}>
-                ＋
-              </button>
+      <div className="panel knowledgeWorkspace">
+        <div className="knowledgeTools">
+          <input
+            value={query}
+            onChange={(e) => queryChange(e.target.value)}
+            type="search"
+            aria-label="搜索概念、公式或符号"
+            placeholder="搜索概念、公式或符号…"
+          />
+          <div className="tabs">
+            {[
+              ["all", "全部"],
+              ["concept", "概念"],
+              ["formula", "公式"],
+              ["method", "方法"],
+            ].map(([value, label]) => (
               <button
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
+                key={value}
+                className={kind === value ? "active" : ""}
+                onClick={() => kindChange(value)}
               >
-                适应
+                {label}
               </button>
+            ))}
+          </div>
+
+          <button
+            className="directoryToggle"
+            aria-expanded={directory}
+            onClick={() => setDirectory(!directory)}
+          >
+            <List size={16} />
+            目录 · {visible.length}
+            <ChevronDown size={14} />
+          </button>
+        </div>
+        {directory && (
+          <div className="knowledgeDirectory">
+            <div>
+              {visible.map((item) => (
+                <button
+                  key={item.id}
+                  className={item.id === node?.id ? "active" : ""}
+                  onClick={() => chooseNode(item.id)}
+                >
+                  <i data-kind={item.kind}>
+                    {item.kind === "formula"
+                      ? "∑"
+                      : item.kind === "method"
+                        ? "M"
+                        : "C"}
+                  </i>
+                  <span>{nodeText(item)}</span>
+                </button>
+              ))}
             </div>
-            <div
-              className="knowledgeStage"
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          </div>
+        )}
+        {node ? (
+          <div ref={detail} className="nodeWorkspace">
+            <NodeResources
+              key={node.id}
+              node={node}
+              tab={resourceTab}
+              select={setResourceTab}
+              heading={
+                <>
+                  <div className="nodeKind">
+                    <small className="typeBadge" data-kind={node.kind}>
+                      {node.kind === "formula"
+                        ? "公式"
+                        : node.kind === "method"
+                          ? "方法"
+                          : "知识点"}
+                    </small>
+                    <small className="nodeStatus" data-status={status}>
+                      {status}
+                    </small>
+                  </div>
+                  {editingName ? (
+                    <div className="knowledgeNameEditor">
+                      <input
+                        autoFocus
+                        value={nameDraft}
+                        maxLength={80}
+                        onChange={(event) => setNameDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Enter" &&
+                            !event.nativeEvent.isComposing
+                          )
+                            saveNodeName();
+                          if (event.key === "Escape") setEditingName(false);
+                        }}
+                        placeholder="输入准确的知识点名称"
+                      />
+                      <button
+                        className="btn primary"
+                        disabled={!nameDraft.trim()}
+                        onClick={saveNodeName}
+                      >
+                        保存
+                      </button>
+                      <button
+                        className="btn soft"
+                        onClick={() => setEditingName(false)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="knowledgeTitleLine">
+                      <h2>{node.title}</h2>
+                      <button
+                        onClick={() => {
+                          setNameDraft(node.title);
+                          setEditingName(true);
+                        }}
+                      >
+                        <Pencil size={13} /> 改名
+                      </button>
+                    </div>
+                  )}
+                </>
+              }
+              actions={
+                <div className="knowledgeReview">
+                  <button className="btn soft" onClick={() => remember(true)}>
+                    <Check size={15} />
+                    记住了
+                  </button>
+                  <button className="btn soft" onClick={() => remember(false)}>
+                    加入错题
+                  </button>
+                </div>
+              }
+              relations={{
+                count: neighbors.length,
+                list: (
+                  <div className="knowledgeRelations">
+                    {!neighbors.length && <small>暂无关联知识点。</small>}
+                    {neighbors.map(({ node: other, edge }) => (
+                      <button
+                        key={other.id}
+                        onClick={() => chooseNode(other.id)}
+                      >
+                        <i style={{ background: edgeColor(edge.type) }} />
+                        <span>{nodeText(other)}</span>
+                        <small>
+                          {knowledgeEdgeLabel(edge.type, edge.label)}
+                          {edge.source === "agent" ? " · Agent整理" : ""}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                ),
               }}
             >
-              <svg aria-hidden="true">
-                {positions.map((pos, i) => (
-                  <line
-                    key={i}
-                    x1="50%"
-                    y1="50%"
-                    x2={pos.x + "%"}
-                    y2={pos.y + "%"}
-                    stroke={edgeColor(neighbors[i].edge.type)}
-                    strokeWidth={neighbors[i].edge.source === "agent" ? 3 : 2}
-                    strokeDasharray={
-                      neighbors[i].edge.source === "agent" ? "6 5" : undefined
-                    }
-                  />
-                ))}
-              </svg>
-              <button
-                className={
-                  "knowledgeNode primary " + node.kind + " status-" + status
-                }
-                style={{ left: "50%", top: "50%" }}
-                title={node.title}
-              >
-                <small>
-                  {node.kind === "formula"
-                    ? "公式"
-                    : node.kind === "method"
-                      ? "方法"
-                      : "核心概念"}{" "}
-                  · {status}
-                </small>
-                <b>{nodeText(node)}</b>
-              </button>
-              {neighbors.map(({ node: other, edge }, i) => (
+              <div className="mapSwitch">
                 <button
-                  key={other.id}
-                  className={
-                    "knowledgeNode " +
-                    other.kind +
-                    (positions[i].near ? " near" : " far")
-                  }
-                  style={{
-                    left: positions[i].x + "%",
-                    top: positions[i].y + "%",
+                  aria-pressed={!showMap}
+                  onClick={() => setShowMap(false)}
+                >
+                  知识讲解
+                </button>
+                <button aria-pressed={showMap} onClick={() => setShowMap(true)}>
+                  关系图
+                </button>
+              </div>
+              <div className="knowledgeLayout" data-map={showMap}>
+                <div
+                  className="knowledgeCanvas"
+                  style={{ touchAction: zoom > 1 ? "none" : "pan-y" }}
+                  aria-label="可缩放和拖拽的知识关系图"
+                  onPointerDown={(event) => {
+                    if (
+                      (event.pointerType === "touch" && zoom <= 1) ||
+                      (event.target as HTMLElement).closest("button")
+                    )
+                      return;
+                    drag.current = {
+                      x: event.clientX,
+                      y: event.clientY,
+                      px: pan.x,
+                      py: pan.y,
+                    };
+                    event.currentTarget.setPointerCapture(event.pointerId);
                   }}
-                  title={edge.label + " · " + other.title}
-                  onClick={() => chooseNode(other.id)}
-                >
-                  <small>
-                    {edge.label}
-                    {edge.source === "agent" ? " · Agent" : ""}
-                  </small>
-                  <b>{nodeText(other)}</b>
-                </button>
-              ))}
-              {!neighbors.length && (
-                <span className="knowledgeIsolated">
-                  暂未建立关系，可让 Agent 整理。
-                </span>
-              )}
-            </div>
-            <span className="knowledgePanHint">
-              滚轮或 ＋/− 缩放 · 拖动空白处平移
-            </span>
-          </div>
-          <article className="knowledgeDetail">
-            <div className="row between">
-              <small className="typeBadge" data-kind={node.kind}>
-                {node.kind === "formula"
-                  ? "公式"
-                  : node.kind === "method"
-                    ? "方法"
-                    : "知识点"}
-              </small>
-              <small>{status}</small>
-            </div>
-            {editingName ? (
-              <div className="knowledgeNameEditor">
-                <input
-                  autoFocus
-                  value={nameDraft}
-                  maxLength={80}
-                  onChange={(event) => setNameDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing)
-                      saveNodeName();
-                    if (event.key === "Escape") setEditingName(false);
+                  onPointerMove={(event) => {
+                    if (!drag.current) return;
+                    setPan({
+                      x: drag.current.px + event.clientX - drag.current.x,
+                      y: drag.current.py + event.clientY - drag.current.y,
+                    });
                   }}
-                  placeholder="输入准确的知识点名称"
-                />
-                <button
-                  className="btn primary"
-                  disabled={!nameDraft.trim()}
-                  onClick={saveNodeName}
+                  onPointerUp={() => (drag.current = undefined)}
+                  onPointerCancel={() => (drag.current = undefined)}
                 >
-                  保存
-                </button>
-                <button
-                  className="btn soft"
-                  onClick={() => setEditingName(false)}
-                >
-                  取消
-                </button>
-              </div>
-            ) : (
-              <div className="knowledgeTitleLine">
-                <h2>{node.title}</h2>
-                <button
-                  onClick={() => {
-                    setNameDraft(node.title);
-                    setEditingName(true);
-                  }}
-                >
-                  <Pencil size={13} /> 改名
-                </button>
-              </div>
-            )}
-            {node.externalSource && (
-              <p className="externalConceptSource">
-                联网补充知识点 · 已由用户确认 · 来源：
-                <a
-                  href={node.externalSource.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {node.externalSource.provider}
-                </a>
-              </p>
-            )}
-            {node.formula && (
-              <div className="knowledgeFormula">
-                <MathFormula source={node.formula} block />
-                <code className="knowledgeRawFormula">{node.formula}</code>
-                <small>
-                  {node.external ? (
-                    <>
-                      联网修复建议，已由用户确认。来源：
-                      <a
-                        href={node.external.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {node.external.provider}
-                      </a>
-                      。请结合原课件核对适用条件。
-                    </>
-                  ) : (
-                    "来源原文，不自动补写缺失符号。排版有误时请到原页编辑公式。"
-                  )}
-                </small>
-              </div>
-            )}
-            {!!node.symbols?.length && (
-              <p className="formulaSymbols">
-                包含符号：
-                {node.symbols.map((symbol) => (
-                  <code key={symbol}>{symbol}</code>
-                ))}
-              </p>
-            )}
-            {node.cue && (
-              <div className="memoryCue">
-                <b>Agent 助记线索</b>
-                <MathText text={node.cue} />
-                <small>用于回忆，不是课件原文；结论以来源页为准。</small>
-              </div>
-            )}
-            <h3>
-              这是什么
-              {node.summaryOrigin === "local-extract" && (
-                <span className="summaryOrigin">根据本机教材与课件整理</span>
-              )}
-              {node.summaryOrigin === "model-rag" && (
-                <span className="summaryOrigin">Agent 根据本机资料生成</span>
-              )}
-            </h3>
-            <p className="knowledgeExplanation">
-              <MathText text={node.summary.replaceAll("**", "")} />
-            </p>
-            <div className="localExplainBox">
-              <div>
-                <b>还不理解？让 Agent 根据本机资料生成解释</b>
-                <small>
-                  检索同课程课件、教材和相关课堂口述，再生成易懂解释；不把整份资料上传到外部网站。选中的摘录会交给你当前配置的模型分析。
-                </small>
-              </div>
-              <button
-                className="btn soft"
-                disabled={explaining}
-                onClick={generateFromKnowledge}
-              >
-                {explaining ? "正在检索资料并生成…" : "根据知识库生成解释"}
-              </button>
-              {explainError && <p>{explainError}</p>}
-            </div>
-            <div className="webRepairBox">
-              <div>
-                <b>联网补全知识点与公式</b>
-                <small>
-                  搜索公开百科资料，补充下级概念、相关概念和公式；确认前不会写入图谱。
-                </small>
-              </div>
-              <label className="webQueryField">
-                <span>联网检索词</span>
-                <input
-                  value={webQuery}
-                  onChange={(event) => setWebQuery(event.target.value)}
-                  placeholder={node.title}
-                />
-                <small>
-                  节点名不准确时，可只修改这里后重新搜索，不影响节点名称。
-                </small>
-              </label>
-              <button
-                className="btn soft"
-                disabled={webRepair.loading}
-                onClick={searchWebFormula}
-              >
-                {webRepair.loading ? "正在联网检索…" : "联网补全知识点"}
-              </button>
-              {webRepair.nodeId === node.id && webRepair.error && (
-                <p>{webRepair.error}</p>
-              )}
-              {webRepair.nodeId === node.id &&
-                webRepair.concepts.map((candidate) => (
-                  <article
-                    key={candidate.url + candidate.title}
-                    className="webConceptCandidate"
+                  <div className="graphCaption">
+                    <Network size={16} />
+                    关系图
+                  </div>
+                  <div className="knowledgeZoom">
+                    <button
+                      aria-label="缩小关系图"
+                      onClick={() => setZoom((v) => Math.max(0.65, v - 0.15))}
+                    >
+                      −
+                    </button>
+                    <span>{Math.round(zoom * 100)}%</span>
+                    <button
+                      aria-label="放大关系图"
+                      onClick={() => setZoom((v) => Math.min(1.9, v + 0.15))}
+                    >
+                      ＋
+                    </button>
+                    <button
+                      onClick={() => {
+                        setZoom(1);
+                        setPan({ x: 0, y: 0 });
+                      }}
+                    >
+                      适应
+                    </button>
+                  </div>
+                  <div
+                    className="knowledgeStage"
+                    style={{
+                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                    }}
                   >
-                    <b>{candidate.title}</b>
-                    <span>
-                      {candidate.relation === "subtopic"
-                        ? "下级知识点"
-                        : "相关概念"}
-                    </span>
-                    <p>{candidate.explanation}</p>
-                    <small>
-                      来源：
-                      <a href={candidate.url} target="_blank" rel="noreferrer">
-                        {candidate.provider}
-                      </a>
-                    </small>
-                    <div>
+                    <svg aria-hidden="true">
+                      {positions.map((pos, i) => (
+                        <line
+                          key={i}
+                          x1="50%"
+                          y1="50%"
+                          x2={pos.x + "%"}
+                          y2={pos.y + "%"}
+                          stroke={edgeColor(neighbors[i].edge.type)}
+                          strokeWidth={
+                            neighbors[i].edge.source === "agent" ? 3 : 2
+                          }
+                          strokeDasharray={
+                            neighbors[i].edge.source === "agent"
+                              ? "6 5"
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </svg>
+                    <button
+                      className={
+                        "knowledgeNode primary " +
+                        node.kind +
+                        " status-" +
+                        status
+                      }
+                      style={{ left: "50%", top: "50%" }}
+                      title={node.title}
+                      onClick={() => {
+                        setShowMap(false);
+                        detail.current?.scrollIntoView({
+                          block: "start",
+                          behavior: "smooth",
+                        });
+                      }}
+                    >
+                      <small>
+                        {node.kind === "formula"
+                          ? "公式"
+                          : node.kind === "method"
+                            ? "方法"
+                            : "核心概念"}{" "}
+                        · {status}
+                      </small>
+                      <b>{nodeText(node)}</b>
+                    </button>
+                    {around.map(({ node: other, edge }, i) => (
                       <button
-                        className="btn primary"
-                        onClick={() => acceptWebConcept(candidate)}
+                        key={other.id}
+                        className={"knowledgeNode " + other.kind + " neighbor"}
+                        style={{
+                          left: positions[i].x + "%",
+                          top: positions[i].y + "%",
+                        }}
+                        title={edge.label + " · " + other.title}
+                        onClick={() => chooseNode(other.id)}
                       >
-                        确认加入图谱
+                        <small>
+                          {edge.label}
+                          {edge.source === "agent" ? " · Agent" : ""}
+                        </small>
+                        <b>{nodeText(other)}</b>
                       </button>
+                    ))}
+                    {!neighbors.length && (
+                      <span className="knowledgeIsolated">暂无相邻知识点</span>
+                    )}
+                  </div>
+                  <span className="knowledgePanHint">
+                    {neighbors.length > 8
+                      ? "显示 8 个相邻节点，完整列表见下方相关知识点"
+                      : "拖动空白处平移"}
+                  </span>
+                </div>
+                <KnowledgeReading
+                  node={node}
+                  explain={
+                    <div className="localExplainBox">
+                      <div>
+                        <b>还不理解？让 Agent 根据本机资料生成解释</b>
+                        <small>
+                          检索同课程课件、教材和相关课堂口述，再生成易懂解释；不把整份资料上传到外部网站。选中的摘录会交给你当前配置的模型分析。
+                        </small>
+                      </div>
                       <button
                         className="btn soft"
-                        onClick={() => {
-                          setWebRepair((old) => ({
-                            ...old,
-                            concepts: old.concepts.filter(
-                              (item) => item !== candidate,
-                            ),
-                          }));
-                          removeCachedResearch(node.id, candidate, "concept");
-                        }}
+                        disabled={explaining}
+                        onClick={generateFromKnowledge}
                       >
-                        不采用
+                        {explaining
+                          ? "正在检索资料并生成…"
+                          : "根据知识库生成解释"}
                       </button>
+                      {explainError && <p>{explainError}</p>}
                     </div>
-                  </article>
-                ))}
-              {webRepair.nodeId === node.id &&
-                webRepair.candidates.map((candidate) => (
-                  <article key={candidate.id + candidate.formula}>
-                    <MathFormula source={candidate.formula} block />
-                    <code>{candidate.formula}</code>
-                    <p>{candidate.explanation}</p>
-                    <small>
-                      来源：
-                      <a href={candidate.url} target="_blank" rel="noreferrer">
-                        {candidate.provider} · {candidate.title}
-                      </a>
-                    </small>
-                    <div>
-                      <button
-                        className="btn primary"
-                        onClick={() => acceptWebFormula(candidate)}
-                      >
-                        确认采用并加入图谱
-                      </button>
+                  }
+                  repair={
+                    <div className="webRepairBox">
+                      <div>
+                        <b>联网补全知识点与公式</b>
+                        <small>
+                          搜索公开百科资料，补充下级概念、相关概念和公式；确认前不会写入图谱。
+                        </small>
+                      </div>
+                      <label className="webQueryField">
+                        <span>联网检索词</span>
+                        <input
+                          value={webQuery}
+                          onChange={(event) => setWebQuery(event.target.value)}
+                          placeholder={node.title}
+                        />
+                        <small>
+                          节点名不准确时，可只修改这里后重新搜索，不影响节点名称。
+                        </small>
+                      </label>
                       <button
                         className="btn soft"
-                        onClick={() => {
-                          setWebRepair((old) => ({
-                            ...old,
-                            candidates: old.candidates.filter(
-                              (item) => item !== candidate,
-                            ),
-                          }));
-                          removeCachedResearch(node.id, candidate, "formula");
-                        }}
+                        disabled={webRepair.loading}
+                        onClick={searchWebFormula}
                       >
-                        不采用
+                        {webRepair.loading ? "正在联网检索…" : "联网补全知识点"}
                       </button>
+                      {webRepair.nodeId === node.id && webRepair.error && (
+                        <p>{webRepair.error}</p>
+                      )}
+                      {webRepair.nodeId === node.id &&
+                        webRepair.concepts.map((candidate) => (
+                          <article
+                            key={candidate.url + candidate.title}
+                            className="webConceptCandidate"
+                          >
+                            <b>{candidate.title}</b>
+                            <span>
+                              {candidate.relation === "subtopic"
+                                ? "下级知识点"
+                                : "相关概念"}
+                            </span>
+                            <p>{candidate.explanation}</p>
+                            <small>
+                              来源：
+                              <a
+                                href={candidate.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {candidate.provider}
+                              </a>
+                            </small>
+                            <div>
+                              <button
+                                className="btn primary"
+                                onClick={() => acceptWebConcept(candidate)}
+                              >
+                                确认加入图谱
+                              </button>
+                              <button
+                                className="btn soft"
+                                onClick={() => {
+                                  setWebRepair((old) => ({
+                                    ...old,
+                                    concepts: old.concepts.filter(
+                                      (item) => item !== candidate,
+                                    ),
+                                  }));
+                                  removeCachedResearch(
+                                    node.id,
+                                    candidate,
+                                    "concept",
+                                  );
+                                }}
+                              >
+                                不采用
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      {webRepair.nodeId === node.id &&
+                        webRepair.candidates.map((candidate) => (
+                          <article key={candidate.id + candidate.formula}>
+                            <MathFormula source={candidate.formula} block />
+                            <code>{candidate.formula}</code>
+                            <p>{candidate.explanation}</p>
+                            <small>
+                              来源：
+                              <a
+                                href={candidate.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {candidate.provider} · {candidate.title}
+                              </a>
+                            </small>
+                            <div>
+                              <button
+                                className="btn primary"
+                                onClick={() => acceptWebFormula(candidate)}
+                              >
+                                确认采用并加入图谱
+                              </button>
+                              <button
+                                className="btn soft"
+                                onClick={() => {
+                                  setWebRepair((old) => ({
+                                    ...old,
+                                    candidates: old.candidates.filter(
+                                      (item) => item !== candidate,
+                                    ),
+                                  }));
+                                  removeCachedResearch(
+                                    node.id,
+                                    candidate,
+                                    "formula",
+                                  );
+                                }}
+                              >
+                                不采用
+                              </button>
+                            </div>
+                          </article>
+                        ))}
                     </div>
-                  </article>
-                ))}
-            </div>
-            <div className="knowledgeReview">
-              <button className="btn primary" onClick={() => remember(true)}>
-                <Check size={15} />
-                记住了
-              </button>
-              <button className="btn soft" onClick={() => remember(false)}>
-                忘了，加入错题
-              </button>
-            </div>
-            {!!incident.length && (
-              <div className="knowledgeRelations">
-                <h3>与它相关</h3>
-                {neighbors.map(({ node: other, edge }) => (
-                  <button key={other.id} onClick={() => chooseNode(other.id)}>
-                    <i style={{ background: edgeColor(edge.type) }} />
-                    <span>{nodeText(other)}</span>
-                    <small>
-                      {knowledgeEdgeLabel(edge.type, edge.label)}
-                      {edge.source === "agent" ? " · Agent整理" : ""}
-                    </small>
-                  </button>
-                ))}
+                  }
+                />
               </div>
-            )}
-            <h3>回到资料核对</h3>
-            <div className="knowledgeSources">
-              {sourceItems.map((item) => (
-                <button
-                  key={item.key}
-                  className="source"
-                  onClick={() => a.jump(item)}
-                >
-                  {item.d.name} · {item.stamp || "第 " + (item.i + 1) + " 页"} →
-                </button>
-              ))}
-            </div>
-          </article>
-        </div>
-      ) : (
-        <p>没有匹配的知识点，请清除搜索或切换类型。</p>
-      )}
+            </NodeResources>
+          </div>
+        ) : (
+          <p>没有匹配的知识点，请清除搜索或切换类型。</p>
+        )}
+      </div>
     </section>
   );
 }

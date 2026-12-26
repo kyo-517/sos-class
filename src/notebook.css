@@ -1,0 +1,277 @@
+.book {
+  max-width: 1220px;
+  margin: auto;
+  color: #243450;
+  container-type: inline-size;
+}
+.bookTabs,
+.bookTabs button,
+.bookStatus,
+.bookTools,
+.bookTools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bookTabs {
+  margin: 0 0 16px;
+}
+.bookTabs button,
+.bookStatus button {
+  font-weight: 600;
+  font-size: 14px;
+  color: #576684;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.bookTabs button[aria-pressed="true"],
+.bookStatus button[aria-pressed="true"] {
+  background: #e7ebff;
+  color: #4056ce;
+}
+.bookTabs span {
+  font-size: 12px;
+  border-radius: 7px;
+  background: #ffffffa6;
+  padding: 2px 6px;
+}
+.bookPanel,
+.bookEditor {
+  border: 1px solid #dfe5f1;
+  border-radius: 18px;
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 4px 15px #253f8005;
+}
+.bookTools,
+.bookStatus {
+  padding: 16px 20px;
+  border-bottom: 1px solid #e5eaf3;
+  gap: 10px;
+}
+.bookTools label,
+.bookTools select {
+  height: 39px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #dfe4ef;
+  border-radius: 10px;
+  background: white;
+  font-size: 13px;
+  color: #50617c;
+  padding: 0 10px;
+  margin: 0;
+}
+.bookTools label {
+  flex: 2 1 235px;
+  flex-wrap: nowrap;
+}
+.bookTools select {
+  flex: 1 1 120px;
+  width: 120px;
+}
+.bookTools select:last-child {
+  flex: 0 1 118px;
+}
+.bookTools label:focus-within {
+  outline: 2px solid #7785e7;
+}
+.bookTools label input {
+  border: 0;
+  outline: none;
+  margin: 0;
+  min-width: 0;
+  width: auto;
+  flex: 1;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  box-shadow: none;
+}
+.bookStatus {
+  padding-block: 9px;
+}
+.bookStatus button {
+  font-size: 13px;
+  padding: 7px 11px;
+}
+.bookStatus button:nth-child(3) {
+  margin-left: auto;
+  color: #455dc5;
+}
+.bookGrid {
+  display: grid;
+  grid-template-columns: minmax(230px, 27%) minmax(0, 1fr);
+}
+.bookIndex {
+  background: #f8faff;
+  border-right: 1px solid #e3e9f4;
+  min-width: 0;
+}
+.bookIndex > .row {
+  padding: 18px 18px 12px;
+  font-size: 13px;
+  color: #596c89;
+}
+.bookIndex > .row button,
+.bookOrigin {
+  color: #455cc2;
+  font-size: 13px;
+}
+.bookRows {
+  position: relative;
+  max-height: 66vh;
+  padding: 0 10px 12px;
+  overflow: auto;
+}
+.bookRows button {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: 14px 12px;
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  border-radius: 11px;
+  line-height: 1.5;
+  border: 1px solid transparent;
+}
+.bookRows button:hover,
+.bookTabs button:hover,
+.bookStatus button:hover {
+  background: #f0f4ff;
+}
+.bookRows button[aria-current="true"] {
+  background: #eaf0ff;
+  border-color: #cdd9fa;
+  color: #324bad;
+}
+.bookRows small,
+.bookDetail small {
+  color: #647590;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bookRows b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.bookDetail {
+  padding: 26px clamp(18px, 3cqw, 42px) 32px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.bookDetail h2 {
+  font-size: 21px;
+  line-height: 1.5;
+  margin: 18px 0 4px;
+}
+.bookOrigin {
+  display: block;
+  margin-bottom: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.bookText {
+  font-size: 15px;
+  color: #30415e;
+  line-height: 2;
+  max-width: 78ch;
+}
+.bookText p {
+  white-space: pre-wrap;
+  margin: 1em 0;
+}
+.bookDetail .mathFormula,
+.practiceLinks .mathFormula,
+.quizWorkspace .mathFormula,
+.quizResultList .mathFormula {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 4px;
+  vertical-align: middle;
+}
+.bookSolution {
+  background: #f5f8ff;
+  padding: 14px 16px;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+.bookSolution summary {
+  cursor: pointer;
+  color: #425aba;
+  font-weight: 600;
+  font-size: 14px;
+}
+.bookEmpty {
+  text-align: center;
+  padding: 60px 18px;
+  color: #546784;
+}
+.bookEditor {
+  width: min(700px, 94vw);
+  padding: 24px;
+  color: #273855;
+}
+.bookEditor::backdrop {
+  background: #13244866;
+}
+.bookEditor textarea {
+  width: 100%;
+  height: 48vh;
+  line-height: 1.8;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+@container (max-width:730px) {
+  .bookGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bookIndex {
+    border: 0;
+    border-bottom: 1px solid #e3e9f4;
+  }
+  .bookRows {
+    max-height: 187px;
+  }
+  .bookRows button {
+    padding: 8px 10px;
+    gap: 3px;
+  }
+  .bookTabs {
+    gap: 3px;
+  }
+  .bookTabs button {
+    gap: 4px;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .bookTabs svg {
+    display: none;
+  }
+  .bookTools {
+    padding: 12px;
+    gap: 7px;
+  }
+  .bookTools label {
+    flex-basis: 100%;
+  }
+  .bookTools select,
+  .bookTools select:last-child {
+    flex: 1 1 78px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .bookDetail h2 {
+    font-size: 18px;
+  }
+}

@@ -174,7 +174,7 @@ export function applyWrongBookCommand(
             level: 0,
             due: now + 10 * 60 * 1000,
           }
-        : { ...old, wrong: 0 };
+        : { ...old, wrong: 0, quizWrong: 0 };
     return {
       state: {
         ...state,

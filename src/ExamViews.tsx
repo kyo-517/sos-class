@@ -302,7 +302,11 @@ export function GeneratePlan() {
     wait(true);
     report("");
     try {
-      const data = await api("ask?space=" + a.id, { prompt, history: [] });
+      const data = await api("ask?space=" + a.id, {
+        prompt,
+        history: [],
+        maxTokens: 5000,
+      });
       set(readTargets(data.text, refs));
     } catch (e: any) {
       report(

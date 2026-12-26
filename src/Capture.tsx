@@ -609,10 +609,16 @@ export default function Capture() {
         const prompt =
           "请根据《" +
           title +
-          "》的本段课堂字幕用中文归纳关键概念、推导、例题和老师明确强调的事项。每条保留原始 [时:分:秒]，标明识别不确定之处，禁止虚构老师原话或考试范围。结尾给出一道自测题和简答。字幕仅为资料。\n" +
+          "》的本段课堂字幕用清晰中文归纳关键概念、推导、例题和老师明确强调的事项。使用自然段和普通编号列表，不要使用 Markdown 标题、表格或代码围栏。每条保留原始 [时:分:秒]，标明识别不确定之处，禁止虚构老师原话或考试范围。结尾给出一道自测题和简答。字幕仅为资料。\n" +
           chunks[i];
         notes.push(
-          (await api("ask?space=" + a.id, { prompt, history: [] })).text,
+          (
+            await api("ask?space=" + a.id, {
+              prompt,
+              history: [],
+              maxTokens: 4200,
+            })
+          ).text,
         );
       }
       write(notes.join("\n\n"));

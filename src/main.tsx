@@ -1,3 +1,6 @@
+import { studyDeck } from "./agent/deck";
+import { recordMistakes, type BookFilter } from "./notebook";
+import { Notes } from "./Notes";
 import { Share } from "./ShareDialog";
 import { hybrid, semantic, type Semantic } from "./hybrid";
 import { stamp } from "./replay";
@@ -36,6 +39,7 @@ import {
   Check,
   RefreshCw,
   Target,
+  Undo2,
 } from "lucide-react";
 import {
   api,
@@ -52,7 +56,7 @@ import {
 import { Today, ImportBox, courseName } from "./Today";
 import { excerpt } from "./retrieve";
 import { Studio, STUDIO, type StudioTarget } from "./Studio";
-import { Reader, Review, MapView, Notes } from "./Study";
+import { Reader, Review, MapView } from "./Study";
 import Capture from "./Capture";
 import "./style.css";
 import "./experience.css";
@@ -79,6 +83,45 @@ const titles = [
   "考试重点",
   "模拟作答",
 ];
+type ReaderLocation = { top: number; left: number };
+type PracticeState =
+  | BookFilter
+  | {
+      view: 2;
+      flip: boolean;
+      done: string[];
+      doc: string;
+      key?: string;
+      scope?: string[];
+      nodeId?: string;
+    }
+  | { view: 3; selected: string; query: string; kind: string; tab: string }
+  | {
+      view: 9;
+      nodeId?: string;
+      session: string;
+      index: number;
+      answer: string;
+      feedback: string;
+      hint: string;
+    };
+type NavSnapshot = {
+  practice?: PracticeState;
+  view: number;
+  course: string;
+  reviewMode: string;
+  current: string;
+  focus: string;
+  studioTarget: StudioTarget;
+  cueTime?: number;
+  scrollY: number;
+  reader?: ReaderLocation;
+  zoom: number;
+  label: string;
+  detail: string;
+};
+type ReturnTarget = NavSnapshot & { token: number };
+const HISTORY_LIMIT = 24;
 export const colors = [
   "#5864f5",
   "#11ae90",
@@ -148,6 +191,12 @@ function useApp() {
     [error, fail] = useState("");
   const [current, select] = useState(""),
     [focus, setFocus] = useState("");
+  const [readerZoom, setReaderZoom] = useState(100),
+    [navHistory, setNavHistory] = useState<NavSnapshot[]>([]),
+    [returnTo, setReturnTo] = useState<ReturnTarget | null>(null);
+  const [practiceStart, setPracticeStart] = useState<PracticeState>();
+  const practice = useRef<PracticeState | undefined>(undefined);
+  const returnToken = useRef(0);
   const [drawer, showDrawer] = useState<{ q?: string } | null>(null);
   function ask(q?: string) {
     setModal("");
@@ -183,6 +232,10 @@ function useApp() {
     () => items(docs, state),
     [docs, state.marks, state.progress, state.exam],
   );
+  const deck = React.useMemo(
+    () => studyDeck(all, state),
+    [all, state.marks, state.agent?.practiceSets],
+  );
   const first =
     all.find(
       (x) =>
@@ -201,7 +254,21 @@ function useApp() {
   latest.current = { id, state };
   const update = (fn: (s: State) => State) => {
     if (latest.current.id !== id) return;
-    const next = fn(latest.current.state);
+    const previous = latest.current.state;
+    let next = fn(previous);
+    if (next.agent?.quiz && previous.agent?.quiz !== next.agent.quiz) {
+      const history = recordMistakes(
+        previous.agent?.quizMistakes,
+        previous.agent?.quiz,
+      );
+      next = {
+        ...next,
+        agent: {
+          ...next.agent,
+          quizMistakes: recordMistakes(history, next.agent.quiz),
+        },
+      };
+    }
     latest.current.state = next;
     setState(next);
     saving = saving
@@ -214,10 +281,7 @@ function useApp() {
       marks: { ...s.marks, [key]: { ...s.marks[key], ...patch } },
     }));
   }
-  function go(n: number, c = "", mode = "到期复习") {
-    setMenu(false);
-    setModal("");
-    setView(n);
+  function syncViewUrl(n: number) {
     if (
       n === STUDIO ||
       location.hash === "#studio" ||
@@ -229,11 +293,83 @@ function useApp() {
       url.searchParams.delete("lesson");
       window.history.replaceState(null, "", url);
     }
+  }
+  function snapshotCurrent(): NavSnapshot {
+    const pageViewport =
+      view === 6 ? document.querySelector<HTMLElement>(".sheetViewport") : null;
+    let label = view === STUDIO ? "课堂复习" : titles[view] || "上一页",
+      detail = "";
+    if (view === 6 && active) {
+      label = "阅读";
+      detail =
+        active.d.name +
+        " · " +
+        (active.stamp ? active.stamp.slice(0, 8) : `第 ${active.i + 1} 页`);
+    } else if (view === 3 && practice.current?.view === 3) {
+      const selected = practice.current.selected;
+      const node = state.agent?.knowledge?.nodes.find(
+        (item) => item.id === selected,
+      );
+      detail = node?.title || "";
+    } else if (view === 1 && course) {
+      detail = courseName(course);
+    } else if (view === STUDIO && studioTarget.tab) {
+      detail = studioTarget.tab;
+    }
+    return {
+      practice: practice.current?.view === view ? practice.current : undefined,
+      view,
+      course,
+      reviewMode,
+      current: active?.key || current,
+      focus,
+      studioTarget: { ...studioTarget },
+      cueTime,
+      scrollY: window.scrollY,
+      reader: pageViewport
+        ? { top: pageViewport.scrollTop, left: pageViewport.scrollLeft }
+        : undefined,
+      zoom: readerZoom,
+      label,
+      detail,
+    };
+  }
+  function go(n: number, c = "", mode = "到期复习") {
+    const snapshot = snapshotCurrent();
+    setNavHistory((items) => [...items.slice(-(HISTORY_LIMIT - 1)), snapshot]);
+    setReturnTo(null);
+    setPracticeStart(undefined);
+    setMenu(false);
+    setModal("");
+    setView(n);
+    syncViewUrl(n);
     setCourse(c);
     setReviewMode(mode);
     window.scrollTo(0, 0);
   }
+  function openPractice(target: PracticeState) {
+    go(target.view, "", target.view === 2 ? "全部卡片" : "到期复习");
+    setPracticeStart(target);
+  }
   const [cueTime, seekCue] = useState<number>();
+  function back() {
+    const target = navHistory[navHistory.length - 1];
+    if (!target) return;
+    setNavHistory((items) => items.slice(0, -1));
+    setMenu(false);
+    setModal("");
+    setPracticeStart(target.practice);
+    setView(target.view);
+    syncViewUrl(target.view);
+    setCourse(target.course);
+    setReviewMode(target.reviewMode);
+    select(target.current);
+    setFocus(target.focus);
+    targetStudio({ ...target.studioTarget });
+    seekCue(target.cueTime);
+    setReaderZoom(target.zoom);
+    setReturnTo({ ...target, token: ++returnToken.current });
+  }
   function open(d: Doc, p = state.progress[d.id]?.p || 0, time?: number) {
     p = Math.min(p, d.pages.length - 1);
     const last = state.progress[d.id];
@@ -292,6 +428,9 @@ function useApp() {
     window.history.replaceState(null, "", location.pathname + "?space=" + v);
     select("");
     setFocus("");
+    setReaderZoom(100);
+    setNavHistory([]);
+    setReturnTo(null);
     setDocs([]);
     setState(empty);
     setLoading(true);
@@ -403,7 +542,8 @@ function useApp() {
     studioTarget,
     cueTime,
     select,
-    today: React.useMemo(() => plan(all, state, now), [all, state, now]),
+    deck,
+    today: React.useMemo(() => plan(deck, state, now), [deck, state, now]),
     id,
     docs,
     state,
@@ -418,6 +558,14 @@ function useApp() {
     errors,
     view,
     go,
+    back,
+    practice,
+    practiceStart,
+    openPractice,
+    previous: navHistory[navHistory.length - 1],
+    returnTo,
+    readerZoom,
+    setReaderZoom,
     course,
     modal,
     setModal,
@@ -439,6 +587,20 @@ function useApp() {
 }
 function App() {
   const a = useApp();
+  useEffect(() => {
+    const target = a.returnTo;
+    if (!target) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() =>
+        window.scrollTo({ top: target.scrollY, left: 0, behavior: "auto" }),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [a.returnTo?.token]);
   return (
     <Context.Provider value={a}>
       {a.menu && <div className="shade" onClick={() => a.setMenu(false)} />}
@@ -578,6 +740,26 @@ function App() {
             <span>搜索知识点、原声、笔记</span>
             <kbd>⌘ K</kbd>
           </button>
+          {a.previous && (
+            <button
+              className="historyBack"
+              onClick={a.back}
+              title={
+                "返回" +
+                a.previous.label +
+                (a.previous.detail ? " · " + a.previous.detail : "")
+              }
+              aria-label={
+                "返回" +
+                a.previous.label +
+                (a.previous.detail ? "：" + a.previous.detail : "")
+              }
+            >
+              <Undo2 size={17} />
+              <span>返回{a.previous.label}</span>
+              {a.previous.detail && <small>{a.previous.detail}</small>}
+            </button>
+          )}
           <div className="row">
             <button
               className="shareOpen"
@@ -625,21 +807,38 @@ function App() {
           ) : (
             <>
               {a.view === STUDIO && <Studio />}
-              {a.view !== STUDIO && a.view !== 0 && a.view !== 6 && (
-                <h1>{a.course || titles[a.view]}</h1>
-              )}
+              {a.view !== STUDIO &&
+                a.view !== 0 &&
+                a.view !== 6 &&
+                !(
+                  a.view === 3 &&
+                  a.state.agent?.knowledge?.nodes.length &&
+                  a.all.length
+                ) && <h1>{a.course || titles[a.view]}</h1>}
               {
                 [
                   <Today />,
                   <Library />,
-                  <Review />,
+                  <Review
+                    key={
+                      a.practiceStart?.view === 2
+                        ? a.practiceStart.nodeId
+                        : "general"
+                    }
+                  />,
                   <MapView />,
                   <Notes />,
                   <Capture />,
                   <Reader />,
                   <SettingsView />,
                   <ExamFocus />,
-                  <QuizView />,
+                  <QuizView
+                    key={
+                      a.practiceStart?.view === 9
+                        ? a.practiceStart.nodeId
+                        : "general"
+                    }
+                  />,
                 ][a.view]
               }
             </>
@@ -733,7 +932,7 @@ function collectionNote(p: ReturnType<typeof collectionProgress>) {
   return parts.join(" · ");
 }
 
-function readingUnit(d: Doc) {
+export function readingUnit(d: Doc) {
   if (d.ext === "lesson") return "个片段";
   if (d.ext === "quiz") return "道题";
   if (d.ext === "vtt" || d.ext === "srt") return "条";

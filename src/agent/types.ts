@@ -108,7 +108,13 @@ export type KnowledgeGraph = {
 
 export type KnowledgeProgress = Record<
   string,
-  { level: number; wrong: number; due: number }
+  {
+    level: number;
+    wrong: number;
+    due: number;
+    quizWrong?: number;
+    quizStats?: { attempts: number; correct: number; skipped: number };
+  }
 >;
 
 export type ExamSignalStrength = "explicit" | "likely" | "emphasis";
@@ -142,6 +148,10 @@ export type ExamSignalStore = {
 };
 
 export type QuizQuestion = {
+  angle?: string;
+  ordered?: boolean;
+  nodeId?: string;
+  exactFormula?: boolean;
   id: string;
   type: "choice" | "true_false" | "short" | "calculation";
   topic: string;
@@ -155,6 +165,7 @@ export type QuizQuestion = {
 };
 
 export type QuizAnswer = {
+  skipped?: boolean;
   questionId: string;
   text: string;
   score: number;
@@ -181,6 +192,9 @@ export type AgentState = {
   knowledgeProgress?: KnowledgeProgress;
   examSignals?: ExamSignalStore;
   quiz?: QuizSession;
+  practiceSets?: Record<string, import("./questionSet.ts").Supplement[]>;
+  nodeQuizzes?: Record<string, QuizSession>;
+  quizMistakes?: import("../notebook.ts").QuizMistake[];
   formulaRepairs?: {
     version: 1;
     entries: {

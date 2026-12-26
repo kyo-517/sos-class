@@ -6,6 +6,8 @@
 
 在「空间设置」填写兼容 Chat Completions 的服务地址、模型名和密钥。配置保存在 ~/.sos-class/assistant.json，优先于项目根目录的 .env。服务端自动追加 /chat/completions。以下为本机服务示例，模型需自行安装。
 
+「模型名称」填写服务商文档中的模型 Code。它不是固定的服务商名称；学习卡生成成功后会优先保存接口响应里的 `model`，只有响应未提供时才回退到设置中的名称。适配器兼容常见的 `max_tokens` / `max_completion_tokens` 参数差异、字符串或分段文本响应；连接测试在网关没有 `/models` 时会用一次最小对话验证。提供原生私有协议的接口需要先经过 OpenAI Chat Completions 兼容网关。
+
 ```dotenv
 MODEL_URL=http://127.0.0.1:11434/v1
 MODEL_NAME=本机模型名

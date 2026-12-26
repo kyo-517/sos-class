@@ -311,9 +311,15 @@ http
         req.url === "/api/course-bridge" &&
         req.method === "POST" &&
         paired(home, req);
+      // Allow links from other sites to open the app, never its APIs.
+      const homeNavigation =
+        req.method === "GET" &&
+        (req.url === "/" || req.url === "/index.html") &&
+        req.headers["sec-fetch-mode"] === "navigate" &&
+        req.headers["sec-fetch-dest"] === "document";
       if (
         !["127.0.0.1:" + port, "localhost:" + port].includes(host) ||
-        (!bridge && req.headers["sec-fetch-site"] === "cross-site") ||
+        (!bridge && !homeNavigation && req.headers["sec-fetch-site"] === "cross-site") ||
         (!bridge &&
           req.headers.origin &&
           req.headers.origin !== "http://" + host)
@@ -559,14 +565,9 @@ http
           : body.brief
             ? 250
             : 2400;
-        return json({
-          text: await tutor(
-            body.prompt,
-            body.history,
-            assistant,
-            limit,
-          ),
-        });
+        return json(
+          await tutor(body.prompt, body.history, assistant, limit),
+        );
       }
       if (route === "/api/inbox") return json(jobStatus(home, s.id));
       const { docs, errors, vectors } = await index(s);

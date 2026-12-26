@@ -45,6 +45,24 @@ test("study card parser skips brace fragments before valid JSON", () => {
   });
 });
 
+test("study card parser turns common Markdown decoration into readable plain text", () => {
+  const card = parseStudyCard(
+    JSON.stringify({
+      explanation:
+        "### 核心概念\n\n**梯度方向**指向增长最快的方向。\n\n> 沿反方向更新。",
+      keyPoints: ["**学习率**控制步长", "- 过大可能震荡"],
+      question: "学习率过大会怎样？",
+      answer: "可能越过最优点并发生**震荡**。",
+    }),
+  );
+  assert.equal(
+    card.explanation,
+    "核心概念\n\n梯度方向指向增长最快的方向。\n\n沿反方向更新。",
+  );
+  assert.deepEqual(card.keyPoints, ["学习率控制步长", "过大可能震荡"]);
+  assert.equal(card.answer, "可能越过最优点并发生震荡。");
+});
+
 test("study card parser rejects incomplete content instead of saving garbage", () => {
   assert.throws(
     () => parseStudyCard('{"explanation":"只有讲解","question":"只有问题"}'),
@@ -71,6 +89,8 @@ test("study card prompt carries page evidence and repair keeps the first respons
   assert.match(prompt, /Mean Squared Error/);
   assert.match(prompt, /LaTeX/);
   assert.match(prompt, /explanation/);
+  assert.match(prompt, /纯文本/);
+  assert.match(prompt, /Markdown/);
   assert.match(cardRepairPrompt("模型初稿内容"), /模型初稿内容/);
   assert.match(cardRepairPrompt("模型初稿内容"), /keyPoints/);
 });

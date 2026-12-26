@@ -4,6 +4,7 @@ export { rank } from "./retrieve.ts";
 import { role, isScope, omitted, type Exam } from "./exam.ts";
 export type Moment = { track: number; time: number; kind: "slide" | "section" };
 export type Page = {
+  autoQuestion?: string;
   concepts?: string[];
   moments?: Moment[];
   bookmarks?: { title: string; depth: number }[];
@@ -51,6 +52,7 @@ export type Mark = {
   listenAt?: number;
   title?: string;
   note?: string;
+  notePinned?: boolean;
   wrong?: number;
   level?: number;
   due?: number;
@@ -61,6 +63,8 @@ export type Mark = {
   formula?: string[];
   explanation?: string;
   keyPoints?: string[];
+  cardModel?: string;
+  cardAt?: number;
 };
 export type Message = {
   retrieval?: string;
@@ -103,6 +107,7 @@ export const empty: State = {
   links: [],
 };
 export type Item = Page & {
+  card?: import("./agent/facts.ts").Fact & { refs: string[] };
   context?: string;
   key: string;
   d: Doc;

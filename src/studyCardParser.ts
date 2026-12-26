@@ -16,6 +16,15 @@ export type StudyCardSource = {
 const cleanText = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
+function readableText(value: unknown) {
+  return cleanText(value)
+    .replace(/\r\n?/g, "\n")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .trim();
+}
+
 function normalizeKeyPoints(value: unknown): string[] {
   const rows = Array.isArray(value)
     ? value
@@ -23,7 +32,7 @@ function normalizeKeyPoints(value: unknown): string[] {
       ? value.split(/\r?\n|[；;]/)
       : [];
   return rows
-    .map((row) => cleanText(row).replace(/^(?:[-*•·]|\d+[.、)])\s*/, ""))
+    .map((row) => readableText(row).replace(/^(?:[-*•·]|\d+[.、)])\s*/, ""))
     .filter(Boolean)
     .slice(0, 6);
 }
@@ -40,6 +49,7 @@ export function studyCardPrompt(source: StudyCardSource): string {
     "2. keyPoints：3—5条具体、可记、可检查的结论、条件或易错点，每条20—60字，不要重复空话。",
     "3. question：设计一道能检验本页核心内容的自测题，优先考查理解与应用，控制在160字以内；若本页是例题，可以改成同型变式。",
     "4. answer：给出这道题的直接参考答案、关键步骤和结果，控制在600字以内，不能只写“见课件”。",
+    "5. 所有字段都用适合直接阅读的纯文本；讲解按自然段分开，步骤可用普通编号行。不要使用 Markdown 标题、加粗、表格或代码围栏。",
     "只能依据给定页面与可靠的学科知识解释，不要虚构课件里的事实、页码或考试结论；本页信息不足时，在对应内容中明确说明缺少什么。",
     '只输出一个合法的 JSON 对象，不要代码围栏或额外说明，格式为 {"explanation":"...","keyPoints":["..."],"question":"...","answer":"..."}，字符串中的换行使用 \\n。',
     "",
@@ -57,7 +67,7 @@ export function cardRepairPrompt(raw: string): string {
   return [
     "下面是一份学习卡内容，但格式不符合程序读取要求。",
     "请保留其中有用的学科内容，整理成一个合法 JSON 对象；不要输出代码围栏、解释或额外文字。",
-    "必须包含非空字符串 explanation、question、answer，以及字符串数组 keyPoints；解释控制在1200字以内、答案控制在600字以内，公式使用 $...$ LaTeX。",
+    "必须包含非空字符串 explanation、question、answer，以及字符串数组 keyPoints；解释控制在1400字以内、答案控制在600字以内，公式使用 $...$ LaTeX。所有字段用纯文本和自然段，不要使用 Markdown 标题、加粗、表格或代码围栏。",
     "原始内容：",
     raw.slice(0, 7000),
   ].join("\n");
@@ -101,9 +111,9 @@ export function parseStudyCard(raw: string): GeneratedStudyCard {
   for (const candidate of jsonObjects(source)) {
     try {
       const value = JSON.parse(candidate);
-      const explanation = cleanText(value?.explanation);
-      const question = cleanText(value?.question);
-      const answer = cleanText(value?.answer);
+      const explanation = readableText(value?.explanation);
+      const question = readableText(value?.question);
+      const answer = readableText(value?.answer);
       if (!explanation || !question || !answer) continue;
       return {
         explanation,

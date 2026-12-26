@@ -1,0 +1,729 @@
+.nodeSession {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 auto 16px;
+  max-width: 1150px;
+  border: 1px solid #d6dff5;
+  background: #f1f5ff;
+  padding: 15px 18px;
+  border-radius: 14px;
+  font-size: 14px;
+  color: #32487b;
+  overflow-wrap: anywhere;
+}
+.nodeSession small {
+  display: block;
+  margin-top: 5px;
+  color: #53678c;
+  line-height: 1.6;
+}
+.nodeSession strong {
+  margin-left: 10px;
+  color: #4059c7;
+}
+@media (max-width: 650px) {
+  .quizFinishedHead,
+  .quizProgressHead {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .quizProgressHead > div {
+    min-width: 140px;
+  }
+  .quizProgressHead progress {
+    min-width: 0;
+    flex: 1;
+  }
+}
+.knowledgePanel {
+  container-type: inline-size;
+}
+.knowledgeTop,
+.nodeHeading,
+.nodeActions,
+.knowledgeReview,
+.nodeKind,
+.nodeStats,
+.resourceBar,
+.readingTitle,
+.readingTools,
+.dialogTitle,
+.readingTitle h3,
+.graphCaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.knowledgeTop {
+  margin-bottom: 17px;
+  gap: 16px;
+}
+.knowledgeTop h1 {
+  margin: 0;
+}
+.knowledgeTop small,
+.nodeStats {
+  color: #647593;
+  font-size: 12px;
+}
+.graphManage,
+.directoryToggle,
+.readingTitle button,
+.readingTools button {
+  color: #42588c;
+  font-size: 13px;
+  font-weight: 550;
+  gap: 6px;
+}
+.graphManage {
+  margin-left: auto;
+}
+.knowledgePanel .knowledgeWorkspace {
+  padding: 0 23px 18px;
+}
+.knowledgeWorkspace .knowledgeTools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 18px;
+  margin: 0;
+  padding: 15px 0;
+  border-bottom: 1px solid #e4e9f3;
+}
+.knowledgeTools input {
+  background: #f8faff;
+  border: 1px solid #e1e7f3;
+  height: 38px;
+  font-size: 13px;
+}
+.knowledgeTools .tabs button,
+.directoryToggle {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.directoryToggle {
+  border-radius: 9px;
+  border: 1px solid #dde4f2;
+}
+.directoryToggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.knowledgeWorkspace .knowledgeDirectory {
+  margin: 8px 0 0;
+  padding-top: 6px;
+}
+.knowledgeDirectory button {
+  min-width: 0;
+  justify-content: flex-start;
+}
+.nodeWorkspace {
+  scroll-margin-top: 80px;
+}
+.nodeHeading {
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 18px 0;
+}
+.nodeIdentity {
+  display: flex;
+  align-items: center;
+  gap: 7px 12px;
+  flex: 1 1 330px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.nodeKind {
+  gap: 7px;
+}
+.nodeKind .typeBadge,
+.nodeStatus {
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 7px;
+}
+.nodeStatus {
+  color: #536588;
+  background: #f0f3f9;
+}
+.nodeStatus[data-status="已掌握"] {
+  color: #127059;
+  background: #dcf6ed;
+}
+.nodeStatus[data-status="错题"] {
+  color: #af3c54;
+  background: #ffedf1;
+}
+.nodeStats {
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  order: 1;
+}
+.nodeStats b {
+  color: #334db0;
+}
+.nodeIdentity .knowledgeTitleLine,
+.nodeIdentity .knowledgeNameEditor {
+  width: 100%;
+  min-width: 0;
+  order: 2;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+}
+.nodeIdentity .knowledgeTitleLine h2 {
+  flex: 0 1 auto;
+  font-size: 21px;
+  line-height: 1.42;
+  color: #1e2d48;
+  letter-spacing: -0.25px;
+}
+.nodeIdentity .knowledgeTitleLine button {
+  margin: 0;
+  color: #65779a;
+  background: transparent;
+}
+.nodeActions,
+.knowledgeReview {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nodeActions .btn {
+  white-space: nowrap;
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.nodeStudy > small {
+  display: block;
+  margin-bottom: 12px;
+  color: #657591;
+}
+.nodeStudy .knowledgeLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 16px;
+}
+.mapSwitch {
+  display: none;
+}
+.knowledgeLayout .knowledgeCanvas {
+  min-height: 330px;
+}
+.knowledgeLayout .knowledgeStage {
+  inset: 44px 4px 19px;
+}
+.graphCaption {
+  position: absolute;
+  top: 17px;
+  left: 18px;
+  font-size: 14px;
+  gap: 6px;
+  color: #32486b;
+  font-weight: 650;
+}
+.knowledgeLayout .knowledgeZoom {
+  top: 9px;
+  right: 10px;
+  padding: 2px;
+  box-shadow: 0 2px 6px #344a7609;
+}
+.knowledgeLayout .knowledgePanHint {
+  bottom: 4px;
+  padding: 1px 5px;
+}
+.knowledgeStage button.knowledgeNode {
+  display: block;
+  width: min(30%, 144px);
+  padding: 8px;
+  text-align: center;
+  min-height: 54px;
+}
+.knowledgeStage .knowledgeNode small {
+  margin-bottom: 4px;
+}
+.knowledgeStage button.knowledgeNode.primary {
+  width: min(33%, 168px);
+  min-height: 66px;
+}
+.knowledgeStage .knowledgeNode.primary b {
+  font-size: 12px;
+  line-height: 1.4;
+  -webkit-line-clamp: 2;
+}
+.knowledgeStage .knowledgeNode.neighbor b {
+  font-size: 11px;
+}
+.knowledgeLayout .knowledgeDetail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 19px 22px 14px;
+  gap: 11px;
+  border-radius: 15px;
+}
+.readingTitle,
+.dialogTitle,
+.resourceBar {
+  justify-content: space-between;
+}
+.readingTitle h3 {
+  margin: 0;
+  gap: 7px;
+  font-size: 15px;
+  color: #27395e;
+}
+.readingTitle button,
+.readingTools button {
+  font-size: 12px;
+  color: #405ac1;
+}
+.knowledgeExplanation {
+  font-size: 15px;
+  line-height: 1.85;
+  color: #364966;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.readingPreview {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+.readingPreview .knowledgeExplanation {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  overflow: hidden;
+}
+.readingPreview .knowledgeFormula ~ .knowledgeExplanation,
+.readingPreview:has(.memoryCue) .knowledgeExplanation {
+  -webkit-line-clamp: 4;
+}
+.readingPreview .memoryCue {
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.readingTitle .summaryOrigin {
+  font-size: 11px;
+  margin: 0;
+}
+.readingTitle button {
+  margin-left: auto;
+  flex: none;
+}
+@container (min-width:741px) and (max-width:900px) {
+  .readingTitle {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+  .readingTitle .summaryOrigin {
+    grid-row: 2;
+    grid-column: 1/-1;
+    justify-self: start;
+  }
+}
+.knowledgeDialog .summaryOrigin {
+  margin: 0 0 7px;
+  font-size: 11px;
+}
+.readingPreview .knowledgeFormula {
+  margin: 0 0 9px;
+  padding: 8px;
+  max-height: 112px;
+}
+.readingTools {
+  border-top: 1px solid #e6ecf5;
+  padding-top: 13px;
+  gap: 20px;
+}
+.resourceBar {
+  margin: 22px 0 5px;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e2e9f3;
+}
+.resourceBar h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #233656;
+}
+.nodeTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nodeTabs button,
+.mapSwitch button {
+  color: #546480;
+  font-size: 13px;
+  gap: 5px;
+  padding: 10px 12px 12px;
+  border-bottom: 2px solid transparent;
+}
+.nodeTabs button[aria-pressed="true"],
+.mapSwitch button[aria-pressed="true"] {
+  border-color: #5262e5;
+  color: #4353cf;
+  font-weight: 650;
+}
+.nodeTabs b {
+  font-size: 11px;
+  min-width: 19px;
+  background: #f0f3f8;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.nodeTabs [aria-pressed="true"] b {
+  background: #e8edff;
+}
+.nodeItems,
+.nodeStudy .knowledgeRelations {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+.nodeItems > button,
+.nodeStudy .knowledgeRelations button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 4px;
+  line-height: 1.55;
+  text-align: left;
+  color: #31486e;
+  font-size: 14px;
+  border-bottom: 1px solid #e8edfa;
+}
+.nodeStudy .knowledgeRelations button {
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+}
+.nodeItems button:hover,
+.nodeStudy .knowledgeRelations button:hover {
+  background: #f7f9ff;
+  color: #3852c6;
+}
+.nodeItems button > span > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.nodeItems small,
+.nodeStudy .knowledgeRelations small {
+  display: block;
+  color: #637595;
+  font-size: 12px;
+}
+.nodeItems button small {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.nodeItems > small,
+.nodeStudy .knowledgeRelations > small {
+  padding: 18px 0;
+  grid-column: 1/-1;
+  text-align: center;
+}
+.knowledgeDialog {
+  width: min(780px, 92vw);
+  max-height: 85dvh;
+  border: 1px solid #e3e8f3;
+  border-radius: 18px;
+  box-shadow: 0 22px 75px #16274736;
+  color: #233555;
+  padding: 0 28px 26px;
+  overflow-wrap: anywhere;
+}
+.knowledgeDialog::backdrop {
+  background: #13244866;
+}
+.dialogTitle {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 16px 0;
+  margin-bottom: 18px;
+  background: white;
+  border-bottom: 1px solid #e3e8f3;
+}
+.dialogTitle button {
+  padding: 5px;
+}
+.knowledgeDialog h2 {
+  margin-bottom: 14px;
+  font-size: 22px;
+}
+.knowledgeDialog p {
+  margin-bottom: 14px;
+  line-height: 1.9;
+}
+.knowledgeDialog .knowledgeExplanation {
+  font-size: 16px;
+}
+.knowledgeDialog .knowledgeRawFormula {
+  margin-bottom: 10px;
+}
+.knowledgeDialog :is(.webRepairBox, .localExplainBox) small {
+  font-size: 12px;
+}
+.knowledgeDialog .mathFormula,
+.readingPreview .mathFormula {
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+@container (max-width:850px) {
+  .knowledgePanel .knowledgeWorkspace {
+    padding-inline: 16px;
+  }
+  .knowledgeWorkspace .knowledgeTools {
+    gap: 9px;
+  }
+  .knowledgeTools .tabs button,
+  .directoryToggle {
+    padding: 8px;
+  }
+  .nodeIdentity .knowledgeTitleLine h2 {
+    font-size: 19px;
+  }
+  .nodeActions .btn {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+  .knowledgeLayout .knowledgeDetail {
+    padding: 16px;
+  }
+  .nodeTabs {
+    gap: 1px;
+  }
+  .nodeTabs button {
+    padding: 10px 7px;
+  }
+}
+@container (max-width:740px) {
+  .nodeStudy .knowledgeLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mapSwitch {
+    display: flex;
+    margin-bottom: 10px;
+  }
+  .knowledgeLayout[data-map="false"] .knowledgeCanvas,
+  .knowledgeLayout[data-map="true"] .knowledgeDetail {
+    display: none;
+  }
+  .nodeItems,
+  .nodeStudy .knowledgeRelations {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .knowledgeWorkspace .knowledgeTools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .knowledgeWorkspace .knowledgeTools input {
+    max-width: none;
+  }
+  .knowledgeTools .tabs {
+    grid-area: 2/1/3/3;
+  }
+  .knowledgeTop {
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .knowledgeTop h1 {
+    font-size: 22px;
+  }
+  .knowledgeTop small {
+    font-size: 11px;
+  }
+  .nodeHeading {
+    padding: 14px 0 4px;
+    gap: 9px;
+  }
+  .nodeIdentity {
+    flex-basis: 100%;
+  }
+  .nodeActions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nodeActions .nodeStart {
+    flex: 1 1 auto;
+  }
+  .resourceBar {
+    margin-top: 16px;
+    gap: 7px;
+  }
+  .resourceBar h3 {
+    font-size: 14px;
+  }
+  .nodeTabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nodeTabs button {
+    font-size: 12px;
+    padding: 7px 2px;
+    gap: 3px;
+  }
+  .nodeTabs b {
+    font-size: 10px;
+    min-width: 14px;
+    padding: 2px;
+  }
+  .knowledgeDialog {
+    padding-inline: 16px;
+  }
+  .knowledgeLayout .knowledgeCanvas {
+    min-height: 312px;
+  }
+  .knowledgeStage button.knowledgeNode {
+    padding: 6px 4px;
+  }
+  .knowledgeStage .knowledgeNode.primary b {
+    font-size: 11px;
+  }
+  .knowledgeLayout .knowledgePanHint {
+    display: none;
+  }
+  .graphCaption {
+    font-size: 12px;
+    left: 10px;
+  }
+}
+
+body:has(.knowledgeDialog[open]) {
+  overflow: hidden;
+}
+.knowledgeDialog {
+  overscroll-behavior: contain;
+}
+.knowledgeWorkspace > .knowledgeTools + p {
+  padding: 30px 0;
+  text-align: center;
+  color: #5b6d8c;
+}
+.nodeActions .knowledgeReview {
+  margin: 0;
+}
+.knowledgePanel .nodeActions .btn {
+  min-height: 38px;
+}
+.knowledgePanel .nodeActions button:hover,
+.nodeTabs button:hover,
+.readingTitle button:hover,
+.readingTools button:hover {
+  filter: brightness(0.93);
+}
+.knowledgeDetail .readingPreview .knowledgeExplanation {
+  margin: 0;
+}
+@container (max-width:740px) {
+  .nodeHeading .nodeActions .btn {
+    padding: 7px 8px;
+    gap: 4px;
+  }
+  .nodeHeading .nodeActions,
+  .nodeHeading .knowledgeReview {
+    gap: 6px;
+  }
+  .nodeHeading .nodeActions .nodeStart {
+    flex-grow: 0;
+  }
+  .knowledgePanel .knowledgeLayout .knowledgeDetail {
+    padding: 4px 0 8px;
+    gap: 8px;
+  }
+  .readingPreview .knowledgeExplanation {
+    -webkit-line-clamp: 5;
+  }
+  .readingTitle h3 {
+    font-size: 13px;
+  }
+  .readingTitle h3 svg {
+    display: none;
+  }
+  .readingTitle:has(.summaryOrigin) h3 {
+    display: none;
+  }
+  .readingTitle .summaryOrigin {
+    max-width: 65%;
+  }
+}
+@container (max-width:390px) {
+  .nodeHeading .nodeActions .btn svg {
+    display: none;
+  }
+  .nodeHeading .nodeActions .btn {
+    font-size: 12px;
+  }
+  .nodeHeading .nodeActions .nodeStart {
+    flex: 1 0 auto;
+  }
+  .knowledgePanel .knowledgeWorkspace {
+    padding-inline: 12px;
+  }
+  .nodeHeading .knowledgeTitleLine h2 {
+    font-size: 17px;
+  }
+}
+@media (max-width: 380px) {
+  .workspace:has(.knowledgePanel) > header .btn {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  .workspace:has(.knowledgePanel) > header .row {
+    gap: 3px;
+  }
+  .workspace:has(.knowledgePanel) > header button.search {
+    margin-left: 0;
+    padding-inline: 5px;
+  }
+}
+.deckTools {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 10px 2px;
+  color: #60718b;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.deckTools > span:first-child {
+  flex: 1 1 230px;
+}
+.deckTools .btn {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 5px 12px;
+}
+.deckTools [role="status"] {
+  flex-basis: 100%;
+  color: #374f98;
+}
+.cardEvidence {
+  margin: 16px 0;
+  background: #f6f8fd;
+  border-left: 3px solid #7483e1;
+  border-radius: 6px;
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: #4c5f80;
+  overflow-wrap: anywhere;
+}

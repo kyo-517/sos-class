@@ -46,7 +46,14 @@ import {
 } from "lucide-react";
 import { useStudy } from "./main";
 import { api, type Item, type Message } from "./core";
-import { refineContext, goalItems, localResult, role, isScope } from "./exam";
+import {
+  addContextBlocks,
+  refineContext,
+  goalItems,
+  localResult,
+  role,
+  isScope,
+} from "./exam";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 
@@ -380,6 +387,7 @@ export function Assistant() {
               prompt,
               history: [],
               brief: false,
+              maxTokens: 8000,
             })
           ).text,
       )
@@ -423,6 +431,7 @@ export function Assistant() {
                   prompt: gradePrompt,
                   history: [],
                   brief: true,
+                  maxTokens: 1800,
                 })
               ).text,
           );
@@ -602,6 +611,7 @@ export function Assistant() {
       summary: retrieval,
       answer: report,
       follow,
+      contextOffset,
     } = result;
     const signalAt = performance.now();
     let discoveredSignals: ReturnType<typeof extractExamSignals> = [];
@@ -626,6 +636,7 @@ export function Assistant() {
                   prompt: extractionPrompt,
                   history: [],
                   brief: false,
+                  maxTokens: 6500,
                 })
               ).text,
           );
@@ -657,12 +668,7 @@ export function Assistant() {
       personal.text,
       examSignalPrompt(savedSignals),
     ].filter(Boolean);
-    const modelPrompt = contextBlocks.length
-      ? prompt.replace(
-          "参考数据结束。用户问题",
-          contextBlocks.join("\n\n") + "\n参考数据结束。用户问题",
-        )
-      : prompt;
+    const modelPrompt = addContextBlocks(prompt, contextOffset, contextBlocks);
     const times: Record<string, number> = {};
     for (const h of hits)
       if (
@@ -1088,8 +1094,8 @@ export function ModelForm() {
     >
       <h3>复习助手 · {cfg.model || "本地检索"}</h3>
       <p>
-        支持 OpenAI
-        兼容接口。密钥保存在本机服务端，所有工作区共用。仅在主动发送问题、生成卡片或总结时调用。免费额度和用完即停由服务商控制。
+        支持 OpenAI Chat Completions
+        兼容接口，可以接不同服务商或本机模型。密钥保存在本机服务端，所有工作区共用；仅在主动发送问题、生成卡片或总结时调用，额度和计费由服务商控制。
       </p>
       <label>
         接口地址
@@ -1110,6 +1116,10 @@ export function ModelForm() {
           defaultValue={cfg.model}
           placeholder="模型 Code"
         />
+        <small>
+          填写服务商文档中的模型
+          Code。生成学习卡时会优先记录服务实际返回的模型名；未返回时显示这里填写的名称。
+        </small>
       </label>
       <label>
         API Key

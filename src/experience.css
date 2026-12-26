@@ -505,14 +505,9 @@ header {
 .formulaStack>small{font-size:12px;color:#73809a}
 .formulaEditor{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:92px}
 
-.knowledgePanel{padding:26px 28px 34px}
-.knowledgeTop{margin-bottom:20px;align-items:flex-start;gap:20px}
-.knowledgeTop h2{margin:5px 0 6px}
-.knowledgeTop p{margin:0;max-width:680px;color:#68748c}
 .knowledgeTools{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0}
 .knowledgeTools>input{max-width:380px;margin:0}
 .knowledgeTools .tabs{margin:0;white-space:nowrap}
-.knowledgeLayout{display:grid;grid-template-columns:minmax(170px,220px) minmax(360px,1fr) minmax(250px,310px);gap:18px;align-items:start}
 .knowledgeList{height:530px;overflow:auto;border:1px solid #e1e7f2;border-radius:14px;padding:7px;background:#fbfcff}
 .knowledgeList button{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;padding:9px 8px;border-radius:9px;text-align:left;color:#40506d}
 .knowledgeList button:hover,.knowledgeList button.active{background:#edf1ff;color:#263f9e}
@@ -521,8 +516,8 @@ header {
 .knowledgeList i[data-kind="method"]{color:#087364;background:#dff7f2}
 .knowledgeList span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .knowledgeList small{font-size:10px;color:#b04b61}
-.knowledgeCanvas{height:530px;position:relative;isolation:isolate;overflow:hidden;border:1px solid #e0e6f1;border-radius:16px;background:radial-gradient(#dfe5f1 1px,transparent 1px) 0 0/18px 18px,#f9fbff}
-.knowledgeCanvas svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.knowledgeCanvas{position:relative;isolation:isolate;overflow:hidden;border:1px solid #e0e6f1;border-radius:16px;background:radial-gradient(#dfe5f1 1px,transparent 1px) 0 0/18px 18px,#f9fbff}
+.knowledgeCanvas .knowledgeStage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .knowledgeNode{position:absolute;z-index:2;transform:translate(-50%,-50%);width:clamp(112px,17vw,168px);min-height:56px;padding:8px 10px;border:1px solid #d7deec;border-radius:13px;background:#fff;box-shadow:0 5px 16px #344a7a12;color:#33425e;text-align:left;white-space:normal}
 .knowledgeNode:hover{transform:translate(-50%,-50%) translateY(-2px);border-color:#8396ed;box-shadow:0 8px 20px #435bbd22}
 .knowledgeNode small{display:block;color:#7a879d;font-size:10px;line-height:1.35;margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -534,10 +529,7 @@ header {
 .knowledgeNode.primary.formula{background:linear-gradient(145deg,#b66a21,#d68a3b);border-color:#c47d32;color:#fff}
 .knowledgeNode.primary.method{background:linear-gradient(145deg,#0a8274,#20a694);border-color:#159283;color:#fff}
 .knowledgeIsolated{position:absolute;z-index:1;left:50%;top:68%;transform:translateX(-50%);color:#8490a5;font-size:12px;white-space:nowrap}
-.knowledgeDetail{min-height:530px;border:1px solid #e1e7f2;border-radius:16px;padding:20px;background:#fff}
 .knowledgeDetail h2{font-size:21px;line-height:1.4;margin:13px 0}
-.knowledgeDetail h3{font-size:13px;color:#52617e;margin:20px 0 8px}
-.knowledgeDetail>p{font-size:14px;line-height:1.75;color:#5b6880}
 .knowledgeFormula{margin:14px 0;padding:14px;border-radius:13px;background:linear-gradient(145deg,#fff8ed,#fff);border:1px solid #f0dfc4;overflow:auto}
 .knowledgeFormula>small{display:block;margin-top:9px;color:#877458;font-size:11px;line-height:1.55}
 .formulaSymbols{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
@@ -545,7 +537,6 @@ header {
 .memoryCue{margin:14px 0;padding:12px 13px;border-radius:12px;background:#f0f3ff;border-left:3px solid #6376db;color:#3e4f83;line-height:1.65;font-size:13px}
 .memoryCue b{display:block;margin-bottom:4px;color:#334998}
 .memoryCue small{display:block;margin-top:6px;color:#7a86a5;font-size:10px}
-.knowledgeReview{display:flex;gap:9px;margin:18px 0}
 .knowledgeRelations button{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;padding:8px 2px;text-align:left;border-bottom:1px solid #edf0f6;color:#40506d;font-size:12px}
 .knowledgeRelations i{width:7px;height:7px;border-radius:50%}
 .knowledgeRelations span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -556,8 +547,6 @@ header {
 .knowledgeEmpty p{max-width:600px;margin:10px auto 22px;color:#68748c;line-height:1.8}
 .knowledgeStart{justify-content:center;gap:10px}
 .knowledgeBusy{padding:10px 13px;background:#eef2ff;border-radius:10px;color:#4358aa}
-@media(max-width:1250px){.knowledgeLayout{grid-template-columns:190px minmax(330px,1fr)}.knowledgeDetail{grid-column:1/-1;min-height:0}}
-@media(max-width:850px){.knowledgePanel{padding:20px 14px}.knowledgeTools{align-items:stretch;flex-direction:column}.knowledgeTools>input{max-width:none}.knowledgeLayout{grid-template-columns:1fr}.knowledgeList{height:auto;max-height:230px}.knowledgeCanvas{height:440px}.knowledgeDetail{grid-column:auto}.knowledgeTop .row{width:100%}}
 .agentSetup{border:1px solid #e1e7f2;border-radius:13px;padding:8px 14px;margin:16px 0;display:grid;gap:2px;background:#fafbff}
 .agentSetup legend{padding:0 6px;font-size:12px;color:#62708a}
 .agentSetup label{display:flex;align-items:flex-start;gap:10px;padding:9px 3px;cursor:pointer}
@@ -703,8 +692,7 @@ header {
 .knowledgeDirectory i[data-kind="formula"]{background:#fff0d9;color:#95591a}
 .knowledgeDirectory i[data-kind="method"]{background:#dff6f0;color:#147667}
 .knowledgeDirectory button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.knowledgeLayout{grid-template-columns:minmax(0,1fr) 340px;gap:16px}
-.knowledgeCanvas{height:610px;cursor:grab;touch-action:none;user-select:none;background:radial-gradient(#dfe5f1 1px,transparent 1.2px) 0 0/20px 20px,#f8faff}
+.knowledgeCanvas{cursor:grab;touch-action:pan-y;user-select:none;background:radial-gradient(#dfe5f1 1px,transparent 1.2px) 0 0/20px 20px,#f8faff}
 .knowledgeCanvas:active{cursor:grabbing}
 .knowledgeStage{position:absolute;inset:0;transform-origin:50% 50%;transition:transform .12s ease-out}
 .knowledgeStage svg{pointer-events:none}
@@ -715,22 +703,15 @@ header {
 .knowledgePanHint{position:absolute;z-index:7;left:50%;bottom:11px;transform:translateX(-50%);padding:4px 9px;border-radius:999px;background:#ffffffdb;color:#8490a5;font-size:10px;white-space:nowrap}
 .knowledgeNode{width:138px;min-height:50px;padding:7px 9px;border-radius:12px;transition:transform .12s ease,box-shadow .12s ease}
 .knowledgeNode b{font-size:11px;line-height:1.4;word-break:break-word}
-.knowledgeNode.near{width:122px;min-height:46px;opacity:.96}
-.knowledgeNode.far{width:146px}
 .knowledgeNode.formula{background:linear-gradient(145deg,#fff7e9,#fffdf8)}
 .knowledgeNode.formula b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#8b5015;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
 .knowledgeNode.primary{width:186px;min-height:82px;padding:11px 13px}
 .knowledgeNode.primary b{font-size:13px;-webkit-line-clamp:3}
 .knowledgeNode.primary.formula b{font-size:14px}
 .knowledgeNode.primary.formula{background:linear-gradient(145deg,#b96a1d,#df9340)}
-.knowledgeDetail{grid-column:auto;position:sticky;top:18px;min-height:610px;padding:23px}
-.knowledgeDetail h3{margin:20px 0 6px;font-size:12px;color:#4c6086;letter-spacing:.03em}
-.knowledgeExplanation{font-size:14px!important;line-height:1.85!important;color:#465873!important;white-space:pre-line}
 .summaryOrigin{display:inline-block;margin-left:7px;padding:2px 7px;border-radius:999px;border:0;background:#e6f6f1;color:#187463;font-size:9px;font-weight:700;letter-spacing:0;vertical-align:2px}
 .knowledgeRawFormula{display:block;margin:9px 0 0;padding:7px 9px;background:#ffffffb8;border:1px solid #eedfc8;color:#796446;font-size:11px;white-space:pre-wrap}
 .knowledgeRelation-insight{margin:10px 0 14px;padding:11px 13px;border-radius:11px;background:#f7f9fd;color:#5b6b84;font-size:12px;line-height:1.7}
-@media(max-width:1050px){.knowledgeLayout{grid-template-columns:1fr}.knowledgeDetail{position:static;min-height:0}.knowledgeCanvas{height:520px}}
-@media(max-width:650px){.knowledgeCanvas{height:460px}.knowledgeNode{width:110px}.knowledgeNode.primary{width:150px}.knowledgeNode.far{width:120px}.knowledgeZoom{top:7px;right:7px}}
 .webRepairBox{margin:16px 0;padding:13px;border:1px solid #cbd7f3;border-radius:13px;background:#f5f8ff}
 .webRepairBox>div:first-child{display:grid;gap:3px;margin-bottom:9px}
 .webRepairBox b{font-size:12px;color:#354d92}
@@ -943,3 +924,16 @@ body main:has(.reader){max-width:1320px;width:94%}
 .fileProgress>small{display:block;min-width:0;margin:0;overflow:hidden;color:#8a95a8;font-size:10px;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:720px){.courseOverview{grid-template-columns:1fr}.progress.fileProgress{width:126px;max-width:126px}.fileProgressTop .readPages{display:none}.fileProgress>small{display:none}.folderProgress{width:92px}.folderProgressTop small,.folderName small{display:none}.folderHead{gap:9px;padding:11px 12px}.folderBody{padding-inline:10px}}
 @media(prefers-reduced-motion:reduce){.courseCard,.folderChevron{transition:none}}
+
+/* One-level return to the exact reading position. Further drill-downs stack in
+   the same compact control, so exploratory clicks never lose the first page. */
+.historyBack{display:flex;align-items:center;justify-content:flex-start;gap:7px;flex:0 1 auto;min-width:0;max-width:min(29vw,310px);height:40px;margin:0 auto 0 10px;padding:0 12px;border:1px solid #d8e1f8;border-radius:11px;background:#f2f5ff;color:#3c55b2;text-align:left;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}
+.historyBack:hover{color:#304bb0;border-color:#c4d1f3;background:#eaf0ff;box-shadow:0 3px 10px #364a9512}
+.historyBack>svg{flex:none}
+.historyBack>span{flex:none;color:inherit;font-size:12px;font-weight:700;white-space:nowrap}
+.historyBack>small{min-width:0;overflow:hidden;color:#7282a6;font-size:11px;line-height:1.4;text-overflow:ellipsis;white-space:nowrap}
+header:has(.historyBack) button.search{width:min(34%,340px)}
+@media(max-width:1120px){.historyBack{max-width:190px}.historyBack>small{display:none}header:has(.historyBack) button.search{width:min(34%,300px)}}
+@media(max-width:725px){.historyBack{max-width:112px;height:36px;margin-left:2px;padding:0 9px}.historyBack>span{overflow:hidden;text-overflow:ellipsis}header:has(.historyBack) button.search{width:36px}}
+@media(max-width:520px){.historyBack{flex:none;justify-content:center;width:36px;max-width:36px;padding:0}.historyBack>span{display:none}}
+@media(prefers-reduced-motion:reduce){.historyBack{transition:none}}

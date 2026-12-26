@@ -26,14 +26,61 @@ export function settings(input, saved = {}) {
   return { base: url, name, key };
 }
 export async function verifyModel({ base, key, name }) {
-  const res = await fetch(base + "/models", {
-    headers: key ? { Authorization: "Bearer " + key } : {},
-    redirect: "error",
-    signal: AbortSignal.timeout(15000),
+  const headers = {
+    "Content-Type": "application/json",
+    ...(key ? { Authorization: "Bearer " + key } : {}),
+  };
+  async function request(url, init) {
+    try {
+      return await fetch(url, {
+        ...init,
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      if (error?.name === "TimeoutError" || error?.name === "AbortError")
+        throw Error("连接模型服务超时，请检查接口地址和网络");
+      throw Error("无法连接模型服务，请检查接口地址、网络或本机模型是否已启动");
+    }
+  }
+  const res = await request(base + "/models", { method: "GET" });
+  if (res.ok) {
+    const data = await res.json().catch(() => null);
+    const models = Array.isArray(data?.data)
+      ? data.data
+      : Array.isArray(data?.models)
+        ? data.models
+        : [];
+    if (models.some((x) => (x.id || x.name) === name))
+      return "连接成功，已找到该模型";
+    return models.length
+      ? "已连接，但列表中未找到该名称。部分服务会用别名隐藏真实模型名，请以实际提问结果为准。"
+      : "已连接，但服务没有返回可核对的模型列表。请用一次实际提问确认模型可用。";
+  }
+  if (![404, 405, 501].includes(res.status))
+    throw Error(
+      "模型服务拒绝查询 (" +
+        res.status +
+        ")，请检查接口地址、API Key 和服务权限",
+    );
+
+  // Some compatible gateways do not expose /models. Fall back to the smallest
+  // possible chat request so the test still exercises the endpoint we use.
+  const probe = await request(base + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify({
+      model: name,
+      max_tokens: 8,
+      messages: [{ role: "user", content: "只回复 OK" }],
+    }),
   });
-  if (!res.ok)
-    throw Error("无法查询模型列表（" + res.status + "），请检查接口和密钥");
-  return (await res.json()).data?.some((x) => x.id === name)
-    ? "连接成功，已找到该模型"
-    : "已连接，列表中未找到该名称，请核对";
+  const data = await probe.json().catch(() => null);
+  if (probe.ok && Array.isArray(data?.choices))
+    return "连接成功，模型已返回响应";
+  throw Error(
+    "服务可以访问，但测试对话失败 (" +
+      probe.status +
+      ")。请检查模型名称、接口兼容模式和访问权限",
+  );
 }
