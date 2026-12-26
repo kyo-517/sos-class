@@ -214,7 +214,7 @@ function providerFailure(status, code, detail) {
 // Adapter for OpenAI-compatible Chat Completions endpoints. It keeps vendor
 // extensions optional, accepts both string and multipart text responses, and
 // retries only for two common parameter-version differences.
-export async function tutor(prompt, history, config = {}, limit = 2400) {
+export async function tutor(prompt, history, config = {}, limit = 2400, signal) {
   const key = config.base ? config.key : process.env.MODEL_KEY;
   const base = (
     config.base ||
@@ -254,7 +254,7 @@ export async function tutor(prompt, history, config = {}, limit = 2400) {
           messages,
         }),
         redirect: "error",
-        signal: AbortSignal.timeout(90000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000),
       });
     } catch (error) {
       if (error?.name === "TimeoutError" || error?.name === "AbortError")

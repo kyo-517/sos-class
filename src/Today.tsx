@@ -63,7 +63,6 @@ export function Today() {
   const wrongs = a.deck.filter(
     (x) => wrong(x) && !omitted(s, x.d, x.i) && role(x.d, s) !== "仅阅读",
   );
-  const weak = wrongs.find((x) => !x.m.due || x.m.due <= a.now);
   const candidate = useMemo(() => {
     const material = a.all.filter(
       (x) =>
@@ -97,11 +96,9 @@ export function Today() {
       !isScope(role(x.d, s)) &&
       !tasks.some((t) => t.done && (t.key === x.key || t.practice === x.key)),
   );
+  // Reviews have their own action and never replace the reading position.
   const item =
-    weak ||
-    recent ||
-    (!sourceChanged && next ? find(next.key) : null) ||
-    candidate;
+    recent || (!sourceChanged && next ? find(next.key) : null) || candidate;
   const date = new Date(a.now);
   date.setHours(0, 0, 0, 0);
   const days = e.date
@@ -142,20 +139,18 @@ export function Today() {
     );
   const resume = recent === item;
   const play = resume && last && a.space?.studio && item.d.track === last.track;
-  const isTask = next?.key === item.key && !sourceChanged;
+  const isTask = !resume && next?.key === item.key && !sourceChanged;
   const go = () =>
     play
       ? a.studio({ tab: "原声", track: last.track, time: last.time })
       : a.jump(item);
-  const first = weak
-    ? "回顾错题"
-    : play
-      ? "继续回听"
-      : resume
-        ? "继续学习"
-        : item.d.ext === "quiz"
-          ? "开始自测"
-          : "开始学习";
+  const first = play
+    ? "继续回听"
+    : resume
+      ? "继续学习"
+      : item.d.ext === "quiz"
+        ? "开始自测"
+        : "开始学习";
   const getTitle = (x: Item) => atPage(headings(x.d, s), x.i)?.title || x.title;
   const path = (x: Item) =>
     x.stamp ? x.stamp.slice(0, 8) : "第 " + (x.i + 1) + " 页";
@@ -236,17 +231,15 @@ export function Today() {
           <div className="row eyebrow">
             <BookOpen size={16} />
             <span>
-              {weak
-                ? "上次没记住"
-                : isTask
-                  ? "复习重点 · " + (next?.weight || "下一项")
-                  : play
-                    ? "上次听到 " + stamp(last.time).slice(0, 8)
-                    : resume
-                      ? "上次学到这里"
-                      : scope || e.notes
-                        ? "按范围推荐"
-                        : "从这里开始"}
+              {isTask
+                ? "复习重点 · " + (next?.weight || "下一项")
+                : play
+                  ? "上次听到 " + stamp(last.time).slice(0, 8)
+                  : resume
+                    ? "上次学到这里"
+                    : scope || e.notes
+                      ? "按范围推荐"
+                      : "从这里开始"}
             </span>
             <span className="typeBadge" data-kind={itemFace.key}>
               {itemFace.label}
@@ -255,7 +248,7 @@ export function Today() {
           <h2 title={currentTitle}>{currentTitle}</h2>
           <div className="dayHint">
             <span className="dayHintMain">
-              {isTask ? next?.detail : weak ? weak.question : path(item)}
+              {isTask ? next?.detail : path(item)}
             </span>
             <span className="dayMeta">
               {item.d.name} · {countLabel(item.d)} ·{" "}
@@ -343,15 +336,15 @@ export function Today() {
               <ChevronDown size={15} />
             </button>
           )}
+          {wrongs.length > 0 &&
+            action(
+              RotateCcw,
+              "重做 " + wrongs.length + " 道错题",
+              wrongs[0].title,
+              () => a.go(2, "", "错题"),
+            )}
           {!tasks.length && (
             <>
-              {wrongs.length > 0 &&
-                action(
-                  RotateCcw,
-                  "重做 " + wrongs.length + " 道错题",
-                  wrongs[0].title,
-                  () => a.go(2, "", "错题"),
-                )}
               {a.today.length > 0 &&
                 action(
                   Layers,

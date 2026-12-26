@@ -296,3 +296,83 @@ test("leave the source intact but mask a corrupted OCR sign in the model excerpt
   assert.equal(result.refs[0].text, "待定型极限，∞土∞型");
   assert.match(result.prompt, /OCR 运算符不清/);
 });
+
+test("short confirmations retain the kernel SVM page through recall, refinement and chat", async () => {
+  const data = items(
+    [
+      doc("ml", "机器学习课件", [
+        "核支持向量机 SVM 核函数与非线性映射",
+        "决策树 多变量划分 x 换了一下",
+      ]),
+    ],
+    empty,
+  );
+  const s = {
+    ...empty,
+    chat: [
+      {
+        user: true,
+        text: "讲解一下本页，什么叫核函数？为什么说是推广到非线性？",
+      },
+      { text: "核 SVM 用映射后的内积 [1]", refs: ["ml:0"] },
+    ],
+  };
+  const q = "所以就只是把x换了一下？";
+  const plan = queryPlan(data, s, q);
+  assert.match(plan.words, /核支持向量机/);
+  let request;
+  const result = await refineContext(
+    data,
+    s,
+    q,
+    undefined,
+    [{ key: "ml:1", score: 1 }],
+    async (prompt) => {
+      request = prompt;
+      return "[]";
+    },
+  );
+  assert.match(request, /核函数/);
+  assert.equal(result.refs[0].key, "ml:0");
+  assert.equal(result.follow, true);
+  assert.match(result.summary, /沿用上轮主题/);
+  s.chat.push(
+    { user: true, text: q },
+    { text: "还要用核计算内积 [1]", refs: ["ml:0"], follow: result.follow },
+  );
+  const next = goalItems(data, s, "那为什么这里还是线性的？", data[0]);
+  const history = priorMessages(s, data, next.refs, next.follow, next.prior);
+  assert.equal(history.length, 4);
+  assert.match(history[0].text, /核函数/);
+  assert.equal(history[2].text, q);
+  for (const topic of [
+    "换个话题，决策树怎么划分？",
+    "决策树是什么？",
+    "我是说决策树",
+  ]) {
+    assert.equal(queryPlan(data, s, topic).follow, false);
+  }
+  assert.equal(goalItems(data, s, "那这一页呢？", data[1]).follow, false);
+});
+
+test("recap stops at local turns, revoked references and fresh questions", () => {
+  for (const previous of [
+    { local: true, refs: ["book:1"] },
+    { refs: ["book:1", "secret:0"] },
+  ]) {
+    const s = {
+      ...state,
+      chat: [
+        { user: true, text: "旧问题" },
+        { text: "旧回答", ...previous },
+        { user: true, text: "新问题" },
+        { text: "新回答", refs: ["book:1"], follow: true },
+      ],
+    };
+    assert.equal(priorMessages(s, all, [first], true, "新问题").length, 2);
+    assert.equal(
+      queryPlan(all, { ...s, chat: s.chat.slice(0, 2) }, "所以呢？").prior,
+      "",
+    );
+  }
+});

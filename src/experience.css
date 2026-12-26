@@ -937,3 +937,6 @@ header:has(.historyBack) button.search{width:min(34%,340px)}
 @media(max-width:725px){.historyBack{max-width:112px;height:36px;margin-left:2px;padding:0 9px}.historyBack>span{overflow:hidden;text-overflow:ellipsis}header:has(.historyBack) button.search{width:36px}}
 @media(max-width:520px){.historyBack{flex:none;justify-content:center;width:36px;max-width:36px;padding:0}.historyBack>span{display:none}}
 @media(prefers-reduced-motion:reduce){.historyBack{transition:none}}
+.threadHint { gap:8px; color:var(--muted); font-size:12px; margin:4px 0 }
+.threadHint span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.threadHint button { flex-shrink:0 }

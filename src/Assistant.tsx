@@ -1,10 +1,4 @@
-import {
-  backfill,
-  sourceChecks,
-  priorMessages,
-  queryPlan,
-  type Branch,
-} from "./context";
+import { backfill, sourceChecks, priorMessages, type Branch } from "./context";
 import { frameworkRevision } from "./agent/framework";
 import {
   buildKnowledgeGraph,
@@ -31,7 +25,9 @@ import {
 import { answerQuiz, gradeQuizWithModel, isQuizResponse } from "./agent/tutor";
 import type { AgentIntent, AgentRun, AgentStep } from "./agent/types";
 import { semesterAction, summary, supportedCourse } from "./Semester";
-import { semantic } from "./hybrid";
+import { semantic, type Match } from "./hybrid";
+import { getLearningMemory } from "./agent/memory";
+import { prepareTurn, thread } from "./conversation";
 import { stamp, readTime } from "./replay";
 import { STUDIO } from "./Studio";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -327,9 +323,19 @@ export function Assistant() {
     [offline, local] = useState(
       () => localStorage.getItem("sos-assistant-mode") !== "cloud",
     );
+  const [resetAt, setResetAt] = useState<Message>();
+  const cueCache = useRef<{ answer: Message; hits: Match[] } | undefined>(
+    undefined,
+  );
   const history = a.state.chat,
     x = a.view === 6 || a.view === STUDIO ? a.active : undefined,
     cloud = a.config.model && !offline;
+  const last = history.at(-1);
+  const useHistory = remember && !!last && resetAt !== last;
+  const topic = useMemo(
+    () => (useHistory && cloud ? thread(a.all, a.state) : undefined),
+    [useHistory, cloud, a.all, a.state],
+  );
   const scroll = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -554,56 +560,86 @@ export function Assistant() {
       }
       return;
     }
-    const contextState = remember ? a.state : { ...a.state, chat: [] };
+    const contextState = useHistory ? a.state : { ...a.state, chat: [] };
     const steps: AgentStep[] = [];
-    const query = queryPlan(a.all, contextState, question, x);
     const recallAt = performance.now();
-    const { hits } = await semantic(a.id, query.words);
+    const {
+      query,
+      hits,
+      result: reused,
+      attempted,
+    } = await prepareTurn(a.all, contextState, question, x, {
+      allowReuse: !!cloud && !copy,
+      recall: async (words) => (await semantic(a.id, words)).hits,
+      cues:
+        cueCache.current && cueCache.current.answer === last
+          ? cueCache.current.hits
+          : [],
+      decide:
+        cloud && !copy
+          ? async (prompt, signal) =>
+              (
+                await api(
+                  "ask?space=" + a.id,
+                  { prompt, history: [], brief: true },
+                  signal,
+                )
+              ).text
+          : undefined,
+    });
     steps.push({
-      tool: "dual_recall",
-      label: "双路召回与重排",
+      tool: reused ? "reuse_evidence" : "dual_recall",
+      label: reused ? "沿用上轮资料" : "双路召回与重排",
       detail:
-        "关键词与关联扩展" +
-        (hits.length ? ` + 向量 ${hits.length} 个候选` : " · 向量索引未命中"),
+        (attempted ? "尝试消解指代 · " : "") +
+        (reused
+          ? "跳过检索和补查"
+          : "关键词与关联扩展" +
+            (hits.length
+              ? ` + 向量 ${hits.length} 个候选`
+              : " · 向量索引未命中")),
       ms: Math.max(0, Math.round(performance.now() - recallAt)),
     });
-    const plan =
-      !copy && cloud && rewrite
-        ? async (prompt: string) =>
-            (
-              await api("ask?space=" + a.id, {
-                brief: false,
-                history: [],
-                prompt,
-              })
-            ).text
-        : undefined;
     let blocked = false;
-    let result;
-    const refineAt = performance.now();
-    try {
-      result = await refineContext(
-        a.all,
-        contextState,
-        question,
-        x,
-        hits,
-        plan,
-      );
-    } catch (e: any) {
-      tell(e.message + " 已保留首次检索结果。");
-      result = goalItems(a.all, contextState, question, x, hits);
-      if (/额度|403/.test(e.message)) {
-        local(true);
-        blocked = true;
+    let result = reused;
+    if (!result) {
+      const plan =
+        !copy && cloud && rewrite && !attempted
+          ? async (prompt: string) =>
+              (
+                await api("ask?space=" + a.id, {
+                  brief: false,
+                  history: [],
+                  prompt,
+                })
+              ).text
+          : undefined;
+      const refineAt = performance.now();
+      try {
+        result = await refineContext(
+          a.all,
+          contextState,
+          question,
+          x,
+          hits,
+          plan,
+          query,
+        );
+      } catch (e: any) {
+        tell(e.message + " 已保留首次检索结果。");
+        result = goalItems(a.all, contextState, question, x, hits, [], query);
+        if (/额度|403/.test(e.message)) {
+          local(true);
+          blocked = true;
+        }
       }
+      steps.push({
+        tool: "curate_evidence",
+        label: "补查并整理证据",
+        detail: `${result.refs.length} 处可追溯资料`,
+        ms: Math.max(0, Math.round(performance.now() - refineAt)),
+      });
     }
-    steps.push({
-      tool: "curate_evidence",
-      label: "补查并整理证据",
-      detail: `${result.refs.length} 处可追溯资料`,
-      ms: Math.max(0, Math.round(performance.now() - refineAt)),
-    });
     const {
       refs,
       prompt,
@@ -661,14 +697,27 @@ export function Assistant() {
           : "未发现新的明确考试表述",
         ms: Math.max(0, Math.round(performance.now() - signalAt)),
       });
-    const personal = await personalPrompt(a.all, signalState);
-    steps.push(personal.step);
-    const savedSignals = activeExamSignals(signalState);
-    const contextBlocks = [
-      personal.text,
-      examSignalPrompt(savedSignals),
-    ].filter(Boolean);
-    const modelPrompt = addContextBlocks(prompt, contextOffset, contextBlocks);
+    const contextBlocks: string[] = [];
+    if (reused) {
+      const preferences = getLearningMemory(signalState).entries.slice(-8);
+      if (preferences.length)
+        contextBlocks.push(
+          "学习偏好（仅用于调整讲法）\n" +
+            preferences.map((p) => p.text).join("\n"),
+        );
+    } else {
+      const personal = await personalPrompt(a.all, signalState);
+      steps.push(personal.step);
+      contextBlocks.push(
+        personal.text,
+        examSignalPrompt(activeExamSignals(signalState)),
+      );
+    }
+    const modelPrompt = addContextBlocks(
+      prompt,
+      contextOffset,
+      contextBlocks.filter(Boolean),
+    );
     const times: Record<string, number> = {};
     for (const h of hits)
       if (
@@ -678,7 +727,6 @@ export function Assistant() {
       )
         times[h.key] = h.time;
     const refKeys = new Set(refs.map((r) => r.key));
-    const last = history.at(-1);
     const messages = priorMessages(
       contextState,
       a.all,
@@ -797,6 +845,20 @@ export function Assistant() {
       ms: Math.max(0, Math.round(performance.now() - answerAt)),
     });
     const agent: AgentRun = { intent, label: labels[intent], steps };
+    const response: Message = {
+      text: answer,
+      follow,
+      times,
+      refs: refs.map((r) => r.key),
+      local: fallback,
+      retrieval: retrieval.replace(/\d+ 处来源$/, refs.length + " 处来源"),
+      outline,
+      agent,
+    };
+    cueCache.current = {
+      answer: response,
+      hits: hits.filter((h) => h.time != null && refKeys.has(h.key)),
+    };
     a.update((s) => ({
       ...s,
       ...(signalState !== contextState
@@ -810,15 +872,7 @@ export function Assistant() {
       chat: [
         ...s.chat,
         { user: true, text: question, local: fallback },
-        {
-          text: answer,
-          times,
-          refs: refs.map((r) => r.key),
-          local: fallback,
-          retrieval: retrieval.replace(/\d+ 处来源$/, refs.length + " 处来源"),
-          outline,
-          agent,
-        },
+        response,
       ],
     }));
     wait("");
@@ -968,7 +1022,7 @@ export function Assistant() {
           <div className="row between">
             <label
               className="memoryToggle"
-              title="仅在追问时参考本课程上轮问题和出处"
+              title="追问时最多参考本课程最近三轮连续对话和出处"
             >
               <input
                 type="checkbox"
@@ -1001,6 +1055,37 @@ export function Assistant() {
               }}
             >
               清空对话
+            </button>
+          </div>
+        )}
+        {topic && (
+          <div className="row between threadHint">
+            <span title={topic.root}>
+              上文 ·{" "}
+              {topic.anchor.stamp || "第 " + (topic.anchor.i + 1) + " 页"} ·{" "}
+              {topic.anchor.title}
+            </span>
+            <button
+              className="more"
+              disabled={!!busy}
+              onClick={() => {
+                setResetAt(last);
+                input.current?.focus();
+              }}
+            >
+              新话题
+            </button>
+          </div>
+        )}
+        {remember && last && resetAt === last && (
+          <div className="row between threadHint">
+            下条消息将开启新话题
+            <button
+              className="more"
+              disabled={!!busy}
+              onClick={() => setResetAt(undefined)}
+            >
+              撤销
             </button>
           </div>
         )}
@@ -1043,7 +1128,7 @@ export function Assistant() {
         </div>
         <small>
           {cloud
-            ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。开启“记住上文”时另带上轮对话。"
+            ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。记住上文时会带上主题与最近三轮对话，模糊追问可能多调用一次模型。"
             : "仅在本机匹配资料，不调用模型。"}
         </small>
       </div>

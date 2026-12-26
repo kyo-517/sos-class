@@ -565,9 +565,14 @@ http
           : body.brief
             ? 250
             : 2400;
-        return json(
-          await tutor(body.prompt, body.history, assistant, limit),
-        );
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        res.once("close", cancel);
+        try {
+          return json(await tutor(body.prompt, body.history, assistant, limit, controller.signal));
+        } finally {
+          res.off("close", cancel);
+        }
       }
       if (route === "/api/inbox") return json(jobStatus(home, s.id));
       const { docs, errors, vectors } = await index(s);

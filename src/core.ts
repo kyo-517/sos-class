@@ -67,6 +67,7 @@ export type Mark = {
   cardAt?: number;
 };
 export type Message = {
+  follow?: boolean;
   retrieval?: string;
   outline?: import("./context.ts").Branch[];
   local?: boolean;
@@ -275,12 +276,13 @@ export function review(m: Mark, good: boolean, now = Date.now()) {
       (good ? [1, 3, 7, 14, 30][Math.min(4, level - 1)] * 86400000 : 600000),
   };
 }
-export async function api(route: string, data?: unknown) {
+export async function api(route: string, data?: unknown, signal?: AbortSignal) {
   const r = await fetch(
     "/api/" + route,
     data === undefined
       ? {}
       : {
+          signal,
           method: "POST",
           headers: {
             "X-Study": "1",

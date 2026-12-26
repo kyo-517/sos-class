@@ -17,6 +17,23 @@ const currentPage =
   /本页|本章|当前|这(?:一)?(?:章|页|讲|节|道题|部分|段|个公式|个题|里|个概念)|上面这/;
 const carry =
   /^(?:那|再|还有|接着|继续|上面|刚才|上一|具体|详细|展开|举个|它|这个|这些|其中|第二个|换个|能不能再|为什么[呢？?]*$)|前面说|刚才说|上个问题|看得到|能看到|能看见|看得见|课本呢|教材呢/;
+// Confirmation questions often omit the subject and only repeat a variable.
+function continuesTopic(q: string) {
+  const text = q.trim();
+  if (
+    /^(?:换个(?:话题|问题)|另外问|再问个新问题|先不说|不说这个|接下来讲)/.test(
+      text,
+    )
+  )
+    return false;
+  return (
+    carry.test(text) ||
+    /^(?:所以|也就是说|换句话说|说白了|意思是|你的意思|我理解的对吗|还是没懂|没看懂|没听懂|不太懂|为啥|凭什么|怎么来的|怎么推出来的|有啥区别|有什么区别|能举个例子|能再讲|是不是(?:就|只|相当于)|就(?:是|只)|只是把|这(?:里|样|么|是|就|一步|两个))/.test(
+      text,
+    ) ||
+    /它的|上次|你说的|我这样理解|刚刚提到/.test(text)
+  );
+}
 const overview =
   /思维导图|知识框架|知识树|知识图谱|脑图|章节目录|全书目录|各章|每章|各个章|复习大纲|知识体系|梳理.*(全书|整门|考试范围)|考试范围.*(总结|整理|归纳)/;
 const inventory =
@@ -46,7 +63,13 @@ function catalog(d: Doc, s: State) {
       (explicit || /^(?:第.{1,6}[章节讲]|§|chapter\s*\d)/i.test(h.title)),
   );
 }
-export function queryPlan(all: Item[], s: State, q: string, current?: Item) {
+export function queryPlan(
+  all: Item[],
+  s: State,
+  q: string,
+  current?: Item,
+  continuation?: boolean,
+) {
   const allowed = all.filter((x) => role(x.d, s) !== "仅阅读");
   const by = new Map(allowed.map((x) => [x.key, x]));
   const last = s.chat?.at(-1);
@@ -55,14 +78,20 @@ export function queryPlan(all: Item[], s: State, q: string, current?: Item) {
       ? (last.refs || []).map((k) => by.get(k)).filter((x): x is Item => !!x)
       : [];
   const recalled =
-    previous.length && s.chat?.at(-2)?.user
-      ? s.chat.at(-2)!.text.slice(0, 240)
+    !last?.local &&
+    !s.chat?.at(-2)?.local &&
+    previous.length &&
+    s.chat?.at(-2)?.user
+      ? s.chat
+          .at(-2)!
+          .text.slice(0, 240)
+          .replace(/\[\d+\]/g, "（当时的引用）")
       : "";
   const ref = q.match(/(?:\[|引用\s*|来源\s*|资料\s*)(\d{1,2})\]?/);
   const direct = ref ? by.get(last?.refs?.[+ref[1] - 1] || "") : undefined;
   const follow = !!(
     previous.length &&
-    (carry.test(q) || direct || numbered.test(q) || /它的|上次|你说的/.test(q))
+    (continuation ?? (continuesTopic(q) || direct || numbered.test(q)))
   );
   const page = currentPage.test(q)
     ? by.get(current?.key || "") ||
@@ -70,17 +99,47 @@ export function queryPlan(all: Item[], s: State, q: string, current?: Item) {
       previous.find((r) => !isScope(role(r.d, s)))
     : undefined;
   const prior =
-    follow && !page && previous.length === last?.refs?.length ? recalled : "";
+    follow &&
+    (!page || previous[0] === page) &&
+    previous.length === last?.refs?.length
+      ? recalled
+      : "";
   const selected = direct || page;
-  const words = [q, selected?.context?.slice(0, 100), selected?.title, prior]
+  const anchor = selected || (prior ? previous[0] : undefined);
+  const words = [
+    q,
+    anchor?.context?.slice(0, 70),
+    anchor?.title.slice(0, 70),
+    prior,
+  ]
     .filter(Boolean)
     .join(" ")
     .slice(0, 320);
   return { words, previous: follow ? previous : [], prior, selected, follow };
 }
 
-// Reassign citations before forwarding the previous exchange. A changed
-// permission or a removed reference invalidates the whole recap.
+// Derive both the topic and forwarded messages from the same permission boundary.
+export function* exchanges(state: State, byKey: Map<string, Item>) {
+  for (let i = state.chat.length - 1; i >= 1; i -= 2) {
+    const answer = state.chat[i],
+      question = state.chat[i - 1];
+    if (
+      !question.user ||
+      question.local ||
+      answer.local ||
+      answer.user ||
+      !answer.refs?.length ||
+      !answer.refs.every((key) => {
+        const x = byKey.get(key);
+        return x && role(x.d, state) !== "仅阅读";
+      })
+    )
+      break;
+    yield { question, answer, keys: answer.refs };
+    if (!answer.follow) break;
+  }
+}
+
 export function priorMessages(
   state: State,
   all: Item[],
@@ -91,22 +150,36 @@ export function priorMessages(
   const last = state.chat.at(-1);
   if (!follow || !prior || last?.local || !last?.refs?.length || last.user)
     return [];
-  const allowed = new Set(
-    all.filter((t) => role(t.d, state) !== "仅阅读").map((t) => t.key),
-  );
-  if (!last.refs.every((k) => allowed.has(k))) return [];
-  const numbers = last.refs.map((k) => refs.findIndex((x) => x.key === k) + 1);
-  if (!numbers.some(Boolean)) return [];
-  const recap = last.text
-    .slice(0, 950)
-    .replace(/\[(\d+)\]/g, (_, n) =>
-      numbers[+n - 1] ? "[" + numbers[+n - 1] + "]" : "（上轮出处未引用）",
+  const byKey = new Map(all.map((x) => [x.key, x]));
+  const messages: { user?: boolean; text: string }[] = [];
+  const numbers = new Map(refs.map((r, i) => [r.key, i + 1]));
+  for (const { answer, question, keys } of exchanges(state, byKey)) {
+    const ids = keys.map((k) => numbers.get(k));
+    if (!ids.some(Boolean)) break;
+    const recap = answer.text
+      .slice(0, 950)
+      .replace(/\[(\d+)\]/g, (_, n) =>
+        ids[+n - 1] ? "[" + ids[+n - 1] + "]" : "（上轮出处未引用）",
+      );
+    messages.unshift(
+      {
+        user: true,
+        text: question.text.slice(0, 240).replace(/\[\d+\]/g, "（当时的引用）"),
+      },
+      { text: recap },
     );
-  return [{ user: true, text: prior }, { text: recap }];
+    if (messages.length >= 6) break;
+  }
+  return messages;
 }
 
-export function locate(pool: Item[], s: State, q: string, current?: Item) {
-  const plan = queryPlan(pool, s, q, current);
+export function locate(
+  pool: Item[],
+  s: State,
+  q: string,
+  current?: Item,
+  plan = queryPlan(pool, s, q, current),
+) {
   const showInventory = inventory.test(q);
   const map = overview.test(q);
   const requested = chapterNo(q),
