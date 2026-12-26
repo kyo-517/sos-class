@@ -209,6 +209,7 @@ function useApp() {
       .querySelector<HTMLButtonElement>(".ai")
       ?.focus({ preventScroll: true });
   }
+  const studioPoint = useRef<StudioTarget | undefined>(undefined);
   const [studioTarget, targetStudio] = useState<StudioTarget>({});
   function studio(target: StudioTarget = {}) {
     targetStudio(target);
@@ -323,7 +324,9 @@ function useApp() {
       reviewMode,
       current: active?.key || current,
       focus,
-      studioTarget: { ...studioTarget },
+      studioTarget: {
+        ...((view === STUDIO && studioPoint.current) || studioTarget),
+      },
       cueTime:
         view === 6 && playhead.current?.id === active?.d.id
           ? playhead.current?.ms
@@ -576,6 +579,7 @@ function useApp() {
     closeAssistant,
     studio,
     studioTarget,
+    studioPoint,
     cueTime,
     seek,
     playhead,
