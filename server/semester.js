@@ -1,3 +1,4 @@
+import { extensionId } from "./extension.js";
 import { mediaName } from "./course.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -48,11 +49,8 @@ function publishedLessons(home, id) {
   return published;
 }
 export function paired(home, req) {
-  const id = read(path.join(home, "extension.json"), {}).id;
-  return (
-    /^[a-p]{32}$/.test(id || "") &&
-    req.headers.origin === "chrome-extension://" + id
-  );
+  const id = extensionId(home);
+  return !!id && req.headers.origin === "chrome-extension://" + id;
 }
 export function semester(home, s, b = {}) {
   if (!s?.name || s.id === "demo") throw Error("请选择课程工作区");

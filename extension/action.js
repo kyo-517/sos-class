@@ -35,8 +35,27 @@ chrome.action.onClicked.addListener(async (tab) => {
 const campus = "https://look.tongji.edu.cn";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function bridge(body) {
-  const r = await fetch("http://127.0.0.1:4317/api/course-bridge", {
+const workbench = ["http://127.0.0.1:4317", "http://localhost:4317"];
+
+// Tabs that were already open when Chrome loaded the extension did not run
+// its document_idle script. Let the installation dialog detect it in place.
+chrome.runtime.onInstalled?.addListener(async () => {
+  const tabs = await chrome.tabs.query({
+    url: ["http://127.0.0.1/*", "http://localhost/*"],
+  });
+  for (const tab of tabs) {
+    if (!tab.url || !workbench.includes(new URL(tab.url).origin)) continue;
+    await chrome.scripting
+      .executeScript({
+        target: { tabId: tab.id },
+        files: ["pair.js"],
+      })
+      .catch(() => {});
+  }
+});
+
+async function bridge(body, route = "course-bridge") {
+  const r = await fetch("http://127.0.0.1:4317/api/" + route, {
     method: "POST",
     redirect: "error",
     headers: { "Content-Type": "application/json", "X-Study": "1" },
@@ -242,6 +261,14 @@ async function dispatch(m, t) {
   return bridge(m);
 }
 chrome.runtime.onMessage.addListener((m, s, reply) => {
+  if (m?.action === "pairExtension") {
+    if (s.frameId !== 0 || !s.url || !workbench.includes(new URL(s.url).origin))
+      return false;
+    bridge({ token: m.token }, "extension/confirm").then(reply, (e) =>
+      reply({ error: e.message }),
+    );
+    return true;
+  }
   dispatch(m, s.tab).then(reply, (e) =>
     reply({ error: e.message.slice(0, 120) }),
   );

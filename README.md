@@ -21,9 +21,11 @@ Agent 的工具、记忆、检索编排和学习框架说明见 [Agent 流程](d
 
 启动后访问 [本机工作台](http://127.0.0.1:4317)。保持终端开启，按 Ctrl+C 停止服务。下载包未经签名或公证，请核对发布页的 `SHA256SUMS.txt`。
 
-官方便携包包含同济回放扩展 1.3.0。已有客户端时，也可从 Releases 单独下载 `SOS-Class-Replay-Extension-1.3.0.zip`，按包内说明加载或覆盖原扩展目录。
+官方便携包包含同济回放扩展 1.4.0。已有客户端时，也可从 Releases 单独下载 `SOS-Class-Replay-Extension-1.4.0.zip`，按包内说明加载或覆盖原扩展目录。
 
-请先按[配对说明](tools/README.md)连接扩展和本机服务。四个平台的便携包均内置 FFmpeg、SenseVoice 语音识别、BGE 中文向量检索和画面识别组件，无需另装 Python 或在线下载模型。macOS 使用系统 Vision，Windows 和 Linux 使用 Tesseract 中英文识别。请保留完整解压目录，包括隐藏的 `.local` 文件夹。
+首次同步时在 Chrome 打开「回放与录制」，点「安装扩展」按向导加载扩展，回到工作台点「一键配对」。无需手动修改配置文件。升级和故障排查见[配对说明](tools/README.md)。
+
+四个平台的便携包均内置 FFmpeg、SenseVoice 语音识别、BGE 中文向量检索和画面识别组件，无需另装 Python 或在线下载模型。macOS 使用系统 Vision，Windows 和 Linux 使用 Tesseract 中英文识别。请保留完整解压目录，包括隐藏的 `.local` 文件夹。
 
 ## 使用
 

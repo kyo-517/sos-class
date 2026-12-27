@@ -116,10 +116,10 @@ def package_extension():
 2. 在 Chrome 打开 chrome://extensions，开启右上角“开发者模式”。
 3. 首次安装点“加载已解压的扩展程序”，选择解压后的 extension 文件夹。
 4. 已安装同一文件夹的旧扩展时，用 extension 文件夹覆盖旧文件，再在扩展卡片上点“重新加载”。保留原文件夹可沿用扩展 ID，无需重新配对。
-5. 回到 SOS Class 的“回放与录制”，点“选择课程导入”，登录后按课程名点“同步本学期”。请保留新打开的课程页。
-6. 使用 SOS Class 0.6.0 或更高版本。便携包已包含离线转写、原声提取和画面识别组件。
+5. 用 Chrome 打开 SOS Class 的“回放与录制”，点“一键配对”。看到“扩展已配对”后点“选择课程导入”，登录后按课程名点“同步本学期”。请保留新打开的课程页。
+6. 使用 SOS Class 0.6.1 或更高版本。便携包已包含离线转写、原声提取和画面识别组件。
 
-使用课程同步前，请按 SOS Class 文档将扩展 ID 保存为 ~/.sos-class/extension.json。
+如果没有检测到扩展，请确认使用了同一 Chrome 用户配置，并刷新 http://127.0.0.1:4317/#replay 。
 扩展只在本机处理获准保存的课程资料，不读取账号密码或导出浏览器 Cookie。
 """
     with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

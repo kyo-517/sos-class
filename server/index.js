@@ -1,3 +1,4 @@
+import { extensionInfo, extensionPairing, revealExtension } from "./extension.js";
 import { connector } from "./connector.js";
 import { inventory, issue, deliver, receive } from "./packages.js";
 import { replaySource, semesterRange } from "../src/replay.ts";
@@ -42,6 +43,7 @@ const home = path.resolve(
   process.env.STUDY_HOME || path.join(homedir(), ".sos-class"),
 );
 const relay = connector(home);
+const pairing = extensionPairing(home);
 const port = Number(process.env.PORT || 4317);
 const dir = (p) => fs.mkdirSync(p, { recursive: true, mode: 0o700 });
 const save = (p, o) => {
@@ -307,6 +309,10 @@ http
         req.url === "/api/course-bridge" &&
         req.method === "POST" &&
         paired(home, req);
+      const confirming = pairing.accepts(req);
+      const fromExtension = bridge || confirming;
+      if (req.url === "/api/course-bridge" && !bridge)
+        throw Error("请先在 SOS Class 的「回放与录制」中配对扩展");
       // Allow links from other sites to open the app, never its APIs.
       const homeNavigation =
         req.method === "GET" &&
@@ -317,8 +323,10 @@ http
         req.headers["sec-fetch-dest"] === "document";
       if (
         !["127.0.0.1:" + port, "localhost:" + port].includes(host) ||
-        (!bridge && !homeNavigation && req.headers["sec-fetch-site"] === "cross-site") ||
-        (!bridge &&
+        (!fromExtension &&
+          !homeNavigation &&
+          req.headers["sec-fetch-site"] === "cross-site") ||
+        (!fromExtension &&
           req.headers.origin &&
           req.headers.origin !== "http://" + host)
       )
@@ -344,6 +352,17 @@ http
       };
       if (req.method === "POST" && req.headers["x-study"] !== "1")
         throw Error("请求无效");
+      if (
+        ["/api/extension/reveal", "/api/extension/begin"].includes(route) &&
+        req.headers.origin !== "http://" + host
+      )
+        throw Error("请从本机 SOS Class 打开扩展设置");
+      if (route === "/api/extension" && req.method === "GET")
+        return json(extensionInfo(home));
+      if (route === "/api/extension/reveal" && req.method === "POST") {
+        await revealExtension();
+        return json({ ok: true });
+      }
       if (relay && (route === "/api/relay" || route.startsWith("/api/relay/"))) return await relay.send(req,res,route);
       if (route === "/api/share/download" && req.method === "GET")
         return await deliver(query.get("ticket"), res);
@@ -394,8 +413,9 @@ http
       }
       let length = 0,
         chunks = [];
+      const maxLength = route.startsWith("/api/extension/") ? 1024 : 100 * 1024 * 1024;
       for await (const chunk of req) {
-        if ((length += chunk.length) > 100 * 1024 * 1024)
+        if ((length += chunk.length) > maxLength)
           throw Error("文件过大");
         chunks.push(chunk);
       }
@@ -405,6 +425,9 @@ http
         post && req.headers["content-type"] === "application/json"
           ? JSON.parse(bytes.toString())
           : {};
+      if (route === "/api/extension/begin" && post)
+        return json(pairing.begin(body));
+      if (confirming) return json(pairing.confirm(req, body.token));
       if (route === "/api/web-repair" && post)
         return json(await researchConcept(body));
       if (bridge && body.action === "capabilities")

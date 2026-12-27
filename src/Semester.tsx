@@ -59,7 +59,13 @@ export function summary(p: Schedule) {
     .filter(Boolean)
     .join(" · ");
 }
-export function Semester({ id }: { id: string }) {
+export function Semester({
+  id,
+  extensionButton,
+}: {
+  id: string;
+  extensionButton: React.ReactNode;
+}) {
   const a = useStudy();
   const [state, set] = useState<Schedule>();
   const [customRange, change] = useState<ReturnType<typeof semesterRange>>();
@@ -107,6 +113,7 @@ export function Semester({ id }: { id: string }) {
     <div className="syncCourse">
       <div className="row wrap">
         <b>{state ? summary(state) : "学期回放"}</b>
+        {!state?.online && extensionButton}
         <button
           className="btn soft"
           disabled={busy}
@@ -164,8 +171,9 @@ export function Semester({ id }: { id: string }) {
       {state?.error && <small role="alert">{state.error}</small>}
       {!state?.online && (
         <small>
-          在同济回放页点击扩展，连接到「{a.space?.name}
-          」以同步原声、字幕和课件截图。
+          在同济打开「{a.space?.name}」的任一回放，点 Chrome
+          右上角的拼图图标，选「SOS Class ·
+          同济回放」，再点页面右下角的「连接本课程」。同步期间请保留回放页。
         </small>
       )}
       {error && <p role="alert">{error}</p>}

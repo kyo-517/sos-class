@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SOS Class · 同济回放",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "在当前同济课程页导出播放器提供的字幕，或保存获准离线学习的普通媒体。",
   "permissions": ["activeTab", "scripting"],
   "action": {
@@ -10,8 +10,17 @@
   "background": {
     "service_worker": "action.js"
   },
-  "host_permissions": ["https://look.tongji.edu.cn/*", "http://127.0.0.1/*"],
+  "host_permissions": [
+    "https://look.tongji.edu.cn/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
   "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "include_globs": ["http://127.0.0.1:4317/*", "http://localhost:4317/*"],
+      "js": ["pair.js"]
+    },
     {
       "matches": ["https://look.tongji.edu.cn/*"],
       "js": ["picker.js"],

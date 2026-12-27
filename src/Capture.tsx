@@ -1,3 +1,4 @@
+import { useExtensionSetup } from "./ExtensionSetup";
 import { Semester, supportedCourse } from "./Semester";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -93,6 +94,7 @@ function frame(
   return c;
 }
 export default function Capture() {
+  const extension = useExtensionSetup();
   const a = useStudy();
   const key = "replay-draft-" + a.id;
   const math = /数学分析|计算机数学基础/.test(a.space?.name || "");
@@ -639,6 +641,7 @@ export default function Capture() {
     .filter((x) => x.text.toLowerCase().includes(query.toLowerCase()));
   return (
     <div className="replay">
+      {extension.guide}
       <section className="panel courseImport">
         <div>
           <h2>按课程导入回放</h2>
@@ -649,9 +652,12 @@ export default function Capture() {
               : "可用的平台字幕会加入课程知识库。自动转写和画面提取需要本机媒体与语音组件。"}
           </p>
           <small>
-            没看到选课面板？在 Chrome 点 SOS Class 扩展。找不到课程时可切换课表周次。
+            {extension.paired
+              ? "没看到选课面板？点 Chrome 右上角的拼图图标，选择「SOS Class · 同济回放」。"
+              : "首次使用请在 Chrome 安装并配对同济回放扩展。"}
           </small>
         </div>
+        {extension.button}
         <a
           className="btn primary"
           target="_blank"
@@ -694,7 +700,9 @@ export default function Capture() {
             ? "数学分析对应「计算机数学基础」· 每周四下午。请在 Chrome 显示同济课表后读取，或选择下方日期并导入对应的字幕或录音。"
             : "在独立 Chrome 窗口显示同济课表，可读取当前工作区的同名课程。"}
         </small>
-        {supportedCourse(a.id) && <Semester id={a.id} key={a.id} />}
+        {supportedCourse(a.id) && (
+          <Semester id={a.id} key={a.id} extensionButton={extension.button} />
+        )}
         {a.id !== "demo" && <Inbox id={a.id} />}
         <div className="row wrap">
           {math &&
@@ -781,8 +789,8 @@ export default function Capture() {
             <details>
               <summary>怎样从网站获取整节文件？</summary>
               <small>
-                在 Chrome 扩展程序中开启开发者模式，加载项目下的 extension
-                目录。进入回放页，播放几秒后点击 SOS Class 扩展。优先导出 VTT
+                点上方「安装扩展」完成安装。进入回放页，播放几秒后点击 SOS Class
+                扩展。优先导出 VTT
                 字幕，使用下方“导入字幕”。如有可保存的媒体，选择“整节快速转写”。不支持的播放器可用下方实时共享。
               </small>
             </details>

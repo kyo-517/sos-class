@@ -271,3 +271,84 @@
 .chapterList select {
   max-width: 100%;
 }
+.replay .extensionReady {
+  color: #11745e;
+  background: #eefaf6;
+  border-color: #ccefe3;
+}
+.extensionSetup {
+  color: inherit;
+  border: 0;
+  width: min(526px, 94vw);
+}
+.extensionSetup::backdrop {
+  background: #17244a55;
+  backdrop-filter: blur(3px);
+}
+.extensionSetup h2,
+.extensionSetup .extensionState b {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.extensionSetup h2 svg {
+  color: var(--blue);
+}
+.extensionSetup ol {
+  padding-left: 22px;
+  margin: 22px 0;
+}
+.extensionSetup li {
+  padding-left: 4px;
+  margin-top: 18px;
+}
+.extensionSetup li::marker {
+  color: var(--blue);
+  font-weight: 650;
+}
+.replay .extensionSetup p {
+  margin: 5px 0;
+  color: #58657a;
+}
+.extensionPath {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid #e3e8f5;
+  background: #f8faff;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin: 9px 0;
+}
+.extensionSetup .extensionPath code {
+  padding: 0;
+  background: none;
+  color: #34456b;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.extensionPath .more {
+  color: var(--blue);
+  flex: none;
+  gap: 4px;
+}
+.extensionState {
+  padding: 13px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  background: #f1f4ff;
+  color: #374982;
+}
+.extensionState svg {
+  color: #11745e;
+}
+.extensionFooter {
+  margin-top: 18px;
+}
+.replay .extensionSetup [role="alert"] {
+  color: #b73148;
+}
