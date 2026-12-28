@@ -778,6 +778,7 @@ test("quiz mode preserves unrelated Agent requests and accepts semantically equi
     isQuizResponse(
       quiz,
       "先找需要互斥访问的临界资源并设置信号量，再根据同步关系写PV伪代码。",
+      "submit",
     ),
     true,
   );

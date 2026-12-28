@@ -10,20 +10,25 @@ export type PracticeTopic = {
   nodeId?: string;
 };
 
-export function practiceLinks(
-  all: Item[],
-  nodes: KnowledgeNode[],
-  task: PracticeTopic,
-) {
-  const byKey = new Map(all.map((x) => [x.key, x]));
+export function practiceSources(byKey: Map<string, Item>, refs: string[]) {
   const sources = new Set<Item>();
-  for (const key of task.refs) {
+  for (const key of refs) {
     const item = byKey.get(key);
     if (!item) continue;
     const page = item.sourceKey && byKey.get(item.sourceKey);
     if (page) sources.add(page);
     sources.add(item);
   }
+  return sources;
+}
+
+export function practiceLinks(
+  all: Item[],
+  nodes: KnowledgeNode[],
+  task: PracticeTopic,
+) {
+  const byKey = new Map(all.map((x) => [x.key, x]));
+  const sources = practiceSources(byKey, task.refs);
   const keys = new Set([...sources].map((x) => x.key));
   const courses = new Set([...sources].map((x) => x.d.course));
   // Imported recordings and slides in the same space use folder labels.

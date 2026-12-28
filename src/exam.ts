@@ -149,6 +149,40 @@ export async function refineContext(
   return result;
 }
 
+// A joint search can fill its top results with the more frequent subject.
+// Reserve a substantive course page for each explicitly named side.
+function comparisonPages(available: Item[], state: State, query: string) {
+  const pair = normalize(query)
+    .replace(
+      /^(?:请|帮我|给我|讲讲|讲一下|解释一下|对比一下|比较一下|比较|对比|\s)+/,
+      "",
+    )
+    .match(
+      /^([^，,。？！?]{2,36}?)(?:和|与|跟|以及|\s+vs\.?\s+)([^，,。？！?]{2,36}?)(?:有(?:什么|啥|哪些)?|的)?(?:区别|异同|差异|差别|不同|对比)/,
+    );
+  if (!pair) return [];
+  const pages = available.filter(
+    (x) => !x.stamp && ["课件", "教材"].includes(role(x.d, state)),
+  );
+  return pair.slice(1).flatMap((part) => {
+    const term = part.trim();
+    if (term.length < 2) return [];
+    const candidates = pages.filter(
+      (x) =>
+        normalize(x.title).includes(term) &&
+        normalize(x.text)
+          .replace(normalize(x.title), "")
+          .replace(/[^\p{L}]/gu, "").length >= 30,
+    );
+    const top = candidates.sort(
+      (a, b) =>
+        Math.min(250, b.text.replace(/[^\p{L}]/gu, "").length) -
+        Math.min(250, a.text.replace(/[^\p{L}]/gu, "").length),
+    )[0];
+    return top ? [top] : [];
+  });
+}
+
 export function goalItems(
   all: Item[],
   s: State,
@@ -265,6 +299,10 @@ export function goalItems(
     !replay &&
     !paperQuestion;
   const canExpand = !structured && !examOnly && !narrow;
+  const comparison =
+    canExpand && !ctx.chapter && !ctx.section && !replay && !paperQuestion
+      ? comparisonPages(available, s, q)
+      : [];
   const supplements: Item[] = [];
   const supplementTerms = new Map<string, string>();
   if (canExpand && extra.length) {
@@ -325,6 +363,7 @@ export function goalItems(
                   ...(study || paperQuestion || /考/.test(q) ? priority : []),
                   ...contextual,
                   ...(plan.prior ? memory.slice(0, 1) : []),
+                  ...comparison,
                   ...strong.slice(0, 8),
                   ...memory,
                   ...supplements,
@@ -432,6 +471,9 @@ export function goalItems(
       })
     : q;
   const referencePrompt = [
+    comparison.length
+      ? "对比时先按相同维度解释双方最关键的区别，再用一个简短例子说明。核对课件中的定义、公式与课堂口述。若字幕的口语概括不严谨，以清晰的定义和公式为准。比较学习算法时要区分优化目标、拟合目标和样本权重。"
+      : "",
     "你在指导期末复习。使用与提问者相同的语言，先直接回答，再按需给练习或检查步骤。做复习计划时按题份、范围和错题安排优先级。教材和真题不代表本次必考。只在证据缺失影响本题时说明限制。一般先给结论和最多三个关键要点；概念解释、对比或步骤类问题可以用短段落或普通编号列表展开，用户要求详细推导时不受简短限制。不要使用 Markdown 标题、表格或代码围栏。课堂内容按字幕概述，标明回放起始时间，不把概括或纠错猜测写成老师原话。给出本轮资料编号 [1] 等；不要把 OCR 错字当成公式。",
     "先核对本机索引和本轮原文。清单说明已入库范围，并不代表你已阅读全文。不能因本轮未截取某页就断言文件缺失、让用户重传，或把教材例题当成考试承诺。每个关键结论紧跟当前编号，禁止沿用旧编号。紧扣提问，不要主动追加无关考情、缺失清单或复习日程。",
     "每项引用必须能直接支持紧邻的说法。目录、定位标签、个人笔记不能充当教材正文。题型预测标明推断并引用对应习题，无统计依据禁止猜测概率或排序；自拟例子、推导须标明。公式残缺时只概括可靠部分。以 PDF 页序为准，不推算书内页码。考纲中的多数、可能、约等限定词必须保留。回答一般不超过 350 字；复杂概念、对比或步骤可用短段落、少量加粗或普通编号列表提高可读性，用户要求详细推导时可以展开。",
@@ -606,7 +648,10 @@ export function localResult(
       [
         x.m.note,
         x.m.question ? x.question + " " + x.answer : "",
-        (matches.length ? matches : lines).join("。"),
+        (matches.length && matches.join("").trim() !== x.title.trim()
+          ? matches
+          : lines
+        ).join("。"),
       ]
         .filter(Boolean)
         .join("\n"),

@@ -6,7 +6,12 @@ import { examLogistics, quizFingerprint, quizSession } from "./tutor.ts";
 import type { QuizRange, QuizQuestion, QuizSession } from "./types.ts";
 
 // Interleave sources from each selected range, with different pages on retry.
-export function quizExcerpts(all: Item[], state: State, ranges: QuizRange[]) {
+export function quizExcerpts(
+  all: Item[],
+  state: State,
+  ranges: QuizRange[],
+  priority?: (x: Item) => number,
+) {
   const pages = quizPages(all, state, ranges).filter(
     (x) => x.text.replace(/\s/g, "").length >= 30,
   );
@@ -18,6 +23,9 @@ export function quizExcerpts(all: Item[], state: State, ranges: QuizRange[]) {
       const j = Math.floor(Math.random() * (i + 1));
       [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
     }
+    // Keep random rotation within each priority group. The loop pops the
+    // highest priority page of each range first.
+    if (priority) eligible.sort((a, b) => priority(a) - priority(b));
     return eligible;
   });
   const sources: { key: string; title: string; text: string }[] = [];

@@ -1,5 +1,6 @@
 import { reviewCard, type Item, type State } from "../core.ts";
 import {
+  badGeneratedCard,
   canonical,
   extractFacts,
   genericQuestion,
@@ -7,12 +8,20 @@ import {
   type Fact,
 } from "./facts.ts";
 import type { QuizQuestion } from "./types.ts";
+import { quizPages } from "./quizScope.ts";
 
 function tag(s: string) {
   let result = 2166136261;
   for (let i = 0; i < s.length; i++)
     result = Math.imul(result ^ s.charCodeAt(i), 16777619);
   return (result >>> 0).toString(36);
+}
+// First cards reuse the page key, even after the self-test has been edited.
+export function cardThreadId(card: Item) {
+  return card.key + ":" + tag(JSON.stringify([card.question, card.answer]));
+}
+export function flashKey(setId: string, index: number) {
+  return "flash:" + setId + ":" + index;
 }
 function grams(text: string) {
   const set = new Set<string>();
@@ -67,7 +76,10 @@ export function duplicate(
 const factCache = new WeakMap<Item["d"]["pages"][number], Fact[]>();
 function candidates(x: Item) {
   if (!reviewCard(x)) return [];
+  const edited = !!(x.m.question?.trim() || x.m.answer?.trim());
+  const retired = !edited && badGeneratedCard(x.question || "", x.answer || "");
   if (
+    !retired &&
     (x.m.question?.trim() || !genericQuestion(x.question)) &&
     x.answer?.trim() &&
     (!x.autoQuestion ||
@@ -86,10 +98,17 @@ function candidates(x: Item) {
   if (x.stamp && !x.m.question) return [];
   const original = x.d.pages[x.i];
   const cached =
-    original && !x.m.ocr && !x.m.title && !x.m.formula && !x.m.keyPoints;
+    original &&
+    !edited &&
+    !x.m.ocr &&
+    !x.m.title &&
+    !x.m.formula &&
+    !x.m.keyPoints;
   if (cached && factCache.has(original)) return factCache.get(original)!;
   const facts = extractFacts({
     ...x,
+    ocrDone: !!x.m.ocr || x.ocrDone,
+    autoQuestion: x.autoQuestion || (retired ? x.question : undefined),
     text: [x.text, ...(x.m.keyPoints || [])].join("\n"),
   });
   if (cached) factCache.set(original, facts);
@@ -100,12 +119,24 @@ function candidates(x: Item) {
 // has its own scheduling identity; citations always refer to real pages.
 const decks = new WeakMap<
   Item[],
-  { marks: State["marks"]; sets: unknown; cards: Item[] }
+  {
+    marks: State["marks"];
+    sets: unknown;
+    flashSets: unknown;
+    exam: State["exam"];
+    cards: Item[];
+  }
 >();
 export function studyDeck(all: Item[], state: State): Item[] {
   const cached = decks.get(all);
   const sets = state.agent?.practiceSets;
-  if (cached?.marks === state.marks && cached.sets === sets)
+  const flashSets = state.agent?.flashSets;
+  if (
+    cached?.marks === state.marks &&
+    cached.sets === sets &&
+    cached.flashSets === flashSets &&
+    cached.exam === state.exam
+  )
     return cached.cards;
   const cards: Item[] = [];
   const exact = new Map<string, Item>(),
@@ -128,6 +159,8 @@ export function studyDeck(all: Item[], state: State): Item[] {
     const extra = (supplements.get(x.key) || []).filter(
       (f) =>
         f.quote &&
+        !badGeneratedCard(f.question, f.answer) &&
+        (!f.test || !badGeneratedCard(f.test.question, f.test.answer)) &&
         x.text.replace(/\s/g, "").includes(f.quote.replace(/\s/g, "")),
     );
     for (const [index, fact] of [...facts.slice(0, 10), ...extra].entries()) {
@@ -150,8 +183,18 @@ export function studyDeck(all: Item[], state: State): Item[] {
           existing.card!.refs.push(x.key);
         continue;
       }
+      // OCR is replayed from text on each server start. The newly parsed
+      // first question can change even though the page key did not. Give
+      // new OCR facts their own schedule, retaining existing page reviews.
+      const newScanFact =
+        (x.ocrDone || x.m.ocr) &&
+        !x.m.question &&
+        !x.m.answer &&
+        !x.m.due &&
+        !x.m.wrong &&
+        !x.m.level;
       const key =
-        index === 0 && !fact.nodeId
+        index === 0 && !fact.nodeId && !fact.useFactKey && !newScanFact
           ? x.key
           : "fact:" + tag(id) + ":" + tag(signature);
       const card: Item = {
@@ -176,7 +219,39 @@ export function studyDeck(all: Item[], state: State): Item[] {
     (a, b) =>
       sourceOrder.get(a.card!.refs[0])! - sourceOrder.get(b.card!.refs[0])!,
   );
-  decks.set(all, { marks: state.marks, sets, cards });
+  // Generated batches remain independent of the automatic page cards, even
+  // when several questions cite the same page. Recheck live source text.
+  for (const set of flashSets || []) {
+    const pages = new Map(
+      quizPages(all, state, set.ranges).map((x) => [x.key, x]),
+    );
+    set.cards.forEach((fact, i) => {
+      const page = pages.get(fact.source);
+      if (
+        !page ||
+        badGeneratedCard(fact.question, fact.answer) ||
+        !page.text.replace(/\s/g, "").includes(fact.quote.replace(/\s/g, ""))
+      )
+        return;
+      const key = flashKey(set.id, i);
+      cards.push({
+        ...page,
+        key,
+        title: fact.topic,
+        question: fact.question,
+        answer: fact.answer,
+        m: state.marks[key] || {},
+        card: { ...fact, setId: set.id, refs: [page.key] },
+      });
+    });
+  }
+  decks.set(all, {
+    marks: state.marks,
+    sets,
+    flashSets,
+    exam: state.exam,
+    cards,
+  });
   return cards;
 }
 export function cardQuiz(x: Item): QuizQuestion {
@@ -193,11 +268,13 @@ export function cardQuiz(x: Item): QuizQuestion {
     keyPoints: test?.points || answerPoints(x.answer),
     exactFormula: fact?.exactFormula,
     ordered: !fact?.nodeId && !!test?.question.includes("按顺序"),
-    hint: fact?.exactFormula
-      ? "按课件原式输入，保留符号的大小写。"
-      : test
-        ? "先找出描述中的条件和目标，再与概念对应。"
-        : "从题目中的对象、约束和结论入手。",
+    hint:
+      fact?.hint ||
+      (fact?.exactFormula
+        ? "按课件原式输入，保留符号的大小写。"
+        : test
+          ? "先找出描述中的条件和目标，再与概念对应。"
+          : "从题目中的对象、约束和结论入手。"),
     refs: fact?.refs || [x.key],
   };
 }

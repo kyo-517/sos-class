@@ -940,3 +940,6 @@ header:has(.historyBack) button.search{width:min(34%,340px)}
 .threadHint { gap:8px; color:var(--muted); font-size:12px; margin:4px 0 }
 .threadHint span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .threadHint button { flex-shrink:0 }
+.pendingQuiz { min-width:0; max-height:9rem; overflow:auto; line-height:1.65 }
+.pendingQuiz summary { cursor:pointer; color:#4358bb; font-weight:600 }
+.pendingQuiz[open] summary { margin-bottom:6px }

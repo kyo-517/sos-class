@@ -5,11 +5,19 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Lightbulb,
+  MessageCircle,
   RotateCcw,
   SkipForward,
+  Sparkles,
   Undo2,
 } from "lucide-react";
 import { review, reviewCard, wrong, type Item } from "./core";
+import { cardThreadId, flashKey } from "./agent/deck";
+import type { FlashSet } from "./agent/flashGenerator";
+import { FlashcardSetup } from "./FlashcardSetup";
+import { cardLinks } from "./cardLinks";
+import { explainCard, hintCard } from "./cardChat";
 import {
   advanceCard,
   applyRating,
@@ -22,12 +30,13 @@ import {
   type Rating,
 } from "./flashcards";
 import { MathText } from "./MathFormula";
-import { PracticeLinks } from "./PracticeLinks";
+import { CardConcepts, PracticeLinks } from "./PracticeLinks";
 import { ListenHere } from "./Studio";
 import { useStudy } from "./main";
 import "./review.css";
 
 const modes = ["到期复习", "全部卡片", "错题"];
+const generated = "Agent 闪卡";
 function belongs(x: Item, doc: string) {
   return (
     !doc || x.d.id === doc || x.card?.refs.some((k) => k.startsWith(doc + ":"))
@@ -42,6 +51,11 @@ export function Review() {
   const node = a.state.agent?.knowledge?.nodes.find((n) => n.id === nodeId);
   const [doc, filter] = useState(initial?.doc || "");
   const mode = a.reviewMode;
+  const sets = a.state.agent?.flashSets || [];
+  const [setId, pickSet] = useState(initial?.setId || sets[0]?.id);
+  const currentSet =
+    mode === generated ? sets.find((s) => s.id === setId) : undefined;
+  const [setup, configure] = useState(false);
   const cards = useMemo(
     () =>
       new Map(
@@ -60,6 +74,8 @@ export function Review() {
   }, [a.docs, cards]);
   function keysFor(tab: string, source: string) {
     if (scope) return scope.filter((k) => cards.has(k));
+    if (tab === generated)
+      return a.deck.filter((x) => x.card?.setId === setId).map((x) => x.key);
     return (tab === "到期复习" ? a.today : a.deck)
       .filter(
         (x) =>
@@ -74,13 +90,34 @@ export function Review() {
   );
   const { keys, index, revealed, ratings } = round;
   const x = cards.get(keys[index]);
+  const links = useMemo(
+    () => x && cardLinks(a.all, a.state, x, doc, nodeId || x.card?.nodeId),
+    [x, a.all, a.state.exam, a.state.agent?.knowledge, doc, nodeId],
+  );
+  const id = x ? cardThreadId(x) : "";
+  useLayoutEffect(() => {
+    a.setReviewFocus(
+      !setup && x && links
+        ? { id, card: x, index, revealed, links }
+        : undefined,
+    );
+  }, [id, x, index, revealed, links, setup]);
+  useLayoutEffect(() => () => a.setReviewFocus(undefined), []);
   const rated = ratings.find((r) => r.key === x?.key);
   const last = ratings.at(-1);
   const missed = ratings.filter((r) => !r.good);
   const remaining = keys.length - ratings.length;
   const top = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    a.practice.current = { view: 2, round, doc, scope, nodeId, key: x?.key };
+    a.practice.current = {
+      view: 2,
+      round,
+      doc,
+      scope,
+      nodeId,
+      setId,
+      key: x?.key,
+    };
   });
   // An import or a page edit may remove a card during a trip to the reader.
   useEffect(() => {
@@ -97,6 +134,7 @@ export function Review() {
   }, [cards, round]);
 
   function move(next: typeof round) {
+    if (!next.keys[next.index] && a.drawer) a.closeAssistant();
     setRound(next);
     if (top.current && top.current.getBoundingClientRect().top < 70)
       top.current.scrollIntoView({ block: "start" });
@@ -105,6 +143,16 @@ export function Review() {
     filter(source);
     a.setReviewMode(tab);
     move(newRound(keys));
+  }
+  function studySet(set: FlashSet) {
+    pickSet(set.id);
+    configure(false);
+    window.scrollTo(0, 0);
+    start(
+      generated,
+      "",
+      set.cards.map((_, i) => flashKey(set.id, i)),
+    );
   }
   function flip() {
     setRound({ ...round, revealed: !revealed });
@@ -140,6 +188,7 @@ export function Review() {
       const el = e.target as HTMLElement;
       if (
         !x ||
+        setup ||
         a.modal ||
         e.defaultPrevented ||
         e.repeat ||
@@ -148,7 +197,7 @@ export function Review() {
         e.altKey ||
         e.metaKey ||
         el.closest(
-          "input,textarea,select,[contenteditable],dialog,aside,summary",
+          "input,textarea,select,[contenteditable],dialog,aside,summary,#assistant",
         ) ||
         (el.closest("button,a") && e.key === " ")
       )
@@ -165,6 +214,24 @@ export function Review() {
     return () => window.removeEventListener("keydown", keydown);
   });
   const dueNow = !x && !scope ? keysFor("到期复习", doc).length : 0;
+  if (setup)
+    return (
+      <FlashcardSetup
+        doc={doc}
+        previous={currentSet}
+        cancel={() => configure(false)}
+        start={(set) => {
+          a.update((s) => ({
+            ...s,
+            agent: {
+              ...s.agent,
+              flashSets: [set, ...(s.agent?.flashSets || [])],
+            },
+          }));
+          studySet(set);
+        }}
+      />
+    );
   return (
     <div className="reviewSpace">
       {scope ? (
@@ -178,7 +245,7 @@ export function Review() {
         <>
           <div className="reviewFilters">
             <div className="row tabs">
-              {modes.map((tab) => (
+              {(sets.length ? [...modes, generated] : modes).map((tab) => (
                 <button
                   key={tab}
                   className={mode === tab ? "active" : ""}
@@ -191,28 +258,63 @@ export function Review() {
                 </button>
               ))}
             </div>
-            <select
-              value={doc}
-              aria-label="筛选闪卡课件"
-              onChange={(e) => start(mode, e.target.value)}
+            <button
+              className="btn primary"
+              onClick={() => {
+                if (a.drawer) a.closeAssistant();
+                configure(true);
+              }}
             >
-              <option value="">所有课件</option>
-              {docs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              <Sparkles size={16} />
+              按范围生成闪卡
+            </button>
           </div>
-          <p className="reviewIntro">
-            {mode === "到期复习"
-              ? "先复习到期卡，再学新卡。每天最多安排 " +
-                (a.state.studio?.goal ?? 12) +
-                " 张新卡。"
-              : mode === "错题"
-                ? "集中练习还没记住的卡片。选“记住了”后，这张卡会移出待复习错题。"
-                : "可提前练习未到期的卡片。只有评价后才会重新安排复习时间。"}
-          </p>
+          <div className="reviewFilters reviewSelection">
+            {currentSet ? (
+              <select
+                aria-label="选择生成的闪卡组"
+                value={currentSet.id}
+                onChange={(e) =>
+                  studySet(sets.find((s) => s.id === e.target.value)!)
+                }
+              >
+                {sets.map((s, i) => (
+                  <option key={s.id} value={s.id}>
+                    第 {sets.length - i} 组 ·{" "}
+                    {s.ranges.map((r) => r.label).join("、")}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={doc}
+                aria-label="筛选闪卡课件"
+                onChange={(e) => start(mode, e.target.value)}
+              >
+                <option value="">所有课件</option>
+                {docs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <p className="reviewIntro">
+              {currentSet
+                ? currentSet.interrupted
+                  ? `后续批次未完成，已保留通过筛选的 ${keys.length} 张。`
+                  : keys.length < currentSet.requested
+                    ? `计划 ${currentSet.requested} 张，当前有 ${keys.length} 张通过筛选且能核对出处。`
+                    : "仅复习本组 · " + keys.length + " 张，已核对出处。"
+                : mode === "到期复习"
+                  ? "先复习到期卡，再学新卡。每天最多安排 " +
+                    (a.state.studio?.goal ?? 12) +
+                    " 张新卡。"
+                  : mode === "错题"
+                    ? "集中练习还没记住的卡片。选“记住了”后，这张卡会移出待复习错题。"
+                    : "可提前练习未到期的卡片。只有评价后才会重新安排复习时间。"}
+            </p>
+          </div>
         </>
       )}
       <section ref={top} className="panel flash">
@@ -296,11 +398,12 @@ export function Review() {
                   复习全部卡片
                 </button>
               )}
-              {(scope || mode === "全部卡片") && !!keys.length && (
-                <button className="btn" onClick={() => start()}>
-                  再练一轮
-                </button>
-              )}
+              {(scope || mode === "全部卡片" || currentSet) &&
+                !!keys.length && (
+                  <button className="btn" onClick={() => start()}>
+                    再练一轮
+                  </button>
+                )}
             </div>
           </div>
         ) : (
@@ -343,8 +446,37 @@ export function Review() {
                   <div className={x.answer.length > 60 ? "long" : ""}>
                     <MathText text={x.answer} />
                   </div>
+                  {x.card?.reason && (
+                    <p>
+                      <MathText text={x.card.reason} />
+                    </p>
+                  )}
                 </div>
               )}
+            </div>
+            {!revealed && !rated && (
+              <button className="btn primary reviewReveal" onClick={flip}>
+                <Eye size={17} />
+                查看答案
+              </button>
+            )}
+            {revealed && links && <CardConcepts links={links} />}
+            <div className="reviewHelp">
+              <button
+                onClick={() =>
+                  a.ask(undefined, {
+                    id,
+                    question: revealed ? explainCard : hintCard,
+                  })
+                }
+              >
+                {revealed ? <Sparkles size={16} /> : <Lightbulb size={16} />}
+                {revealed ? "详细讲解" : "给点提示"}
+              </button>
+              <button onClick={() => a.ask()}>
+                <MessageCircle size={16} />
+                追问本题
+              </button>
             </div>
             {rated ? (
               <div className="reviewGraded">
@@ -364,8 +496,9 @@ export function Review() {
             ) : revealed ? (
               <>
                 <p className="reviewPrompt">
-                  回忆得怎么样？选完会安排下次复习，并
-                  {remaining === 1 ? "结束本轮" : "自动切到下一张"}。
+                  {remaining === 1
+                    ? "评价后完成本轮复习"
+                    : "评价后自动切到下一张"}
                 </p>
                 <div className="reviewGrades">
                   {[false, true].map((good) => (
@@ -382,12 +515,7 @@ export function Review() {
                   ))}
                 </div>
               </>
-            ) : (
-              <button className="btn primary reviewReveal" onClick={flip}>
-                <Eye size={17} />
-                查看答案
-              </button>
-            )}
+            ) : null}
             <div className="reviewActions">
               {revealed && (
                 <button onClick={flip}>
@@ -416,17 +544,19 @@ export function Review() {
               {revealed && !rated && "　1 没记住　2 记住了"}
             </small>
             {revealed && x.card?.quote && (
-              <blockquote className="cardEvidence">
-                课件原文 · <MathText text={x.card.quote} />
-              </blockquote>
+              <details key={x.key} className="cardEvidence">
+                <summary>核对课件原文</summary>
+                <MathText text={x.card.quote} />
+              </details>
             )}
-            <ListenHere x={a.all.find((y) => y.key === x.card?.refs[0]) || x} />
+            <ListenHere x={links?.sources[0] || x} />
             <PracticeLinks
               key={x.key}
               folded={!revealed}
+              flash={links}
               task={{
                 nodeId: nodeId || x.card?.nodeId,
-                topic: x.title,
+                topic: links?.concepts[0]?.title || x.title,
                 question: x.question,
                 refs: x.card?.refs || [x.key],
               }}

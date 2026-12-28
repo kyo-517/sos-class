@@ -2,6 +2,7 @@ import type { Item, State, Doc } from "./core.ts";
 import { headings, isScope, omitted, role } from "./exam.ts";
 import { expand } from "./hybrid.ts";
 import { normalize, rank } from "./retrieve.ts";
+import { answerRecap } from "./followup.ts";
 
 export type Branch = {
   title: string;
@@ -100,7 +101,9 @@ export function queryPlan(
     : undefined;
   const prior =
     follow &&
-    (!page || previous[0] === page) &&
+    (!page ||
+      previous[0] === page ||
+      (continuation && previous.includes(page))) &&
     previous.length === last?.refs?.length
       ? recalled
       : "";
@@ -120,7 +123,7 @@ export function queryPlan(
 
 // Derive both the topic and forwarded messages from the same permission boundary.
 export function* exchanges(state: State, byKey: Map<string, Item>) {
-  for (let i = state.chat.length - 1; i >= 1; i -= 2) {
+  for (let i = state.chat.length - 1; i >= 1;) {
     const answer = state.chat[i],
       question = state.chat[i - 1];
     if (
@@ -137,6 +140,10 @@ export function* exchanges(state: State, byKey: Map<string, Item>) {
       break;
     yield { question, answer, keys: answer.refs };
     if (!answer.follow) break;
+    // A reply to an earlier answer skips the intervening conversation.
+    const parent = answer.replyTo ?? i - 2;
+    if (!Number.isInteger(parent) || parent >= i - 1) break;
+    i = parent;
   }
 }
 
@@ -146,6 +153,7 @@ export function priorMessages(
   refs: Item[],
   follow: boolean,
   prior: string,
+  currentQuestion = "",
 ) {
   const last = state.chat.at(-1);
   if (!follow || !prior || last?.local || !last?.refs?.length || last.user)
@@ -156,11 +164,10 @@ export function priorMessages(
   for (const { answer, question, keys } of exchanges(state, byKey)) {
     const ids = keys.map((k) => numbers.get(k));
     if (!ids.some(Boolean)) break;
-    const recap = answer.text
-      .slice(0, 950)
-      .replace(/\[(\d+)\]/g, (_, n) =>
-        ids[+n - 1] ? "[" + ids[+n - 1] + "]" : "（上轮出处未引用）",
-      );
+    const recap = answerRecap(answer.text, currentQuestion).replace(
+      /\[(\d+)\]/g,
+      (_, n) => (ids[+n - 1] ? "[" + ids[+n - 1] + "]" : "（上轮出处未引用）"),
+    );
     messages.unshift(
       {
         user: true,

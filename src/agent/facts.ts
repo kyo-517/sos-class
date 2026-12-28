@@ -4,6 +4,11 @@ import type { Page } from "../core.ts";
 
 export type Fact = {
   nodeId?: string;
+  topic?: string;
+  hint?: string;
+  reason?: string;
+  setId?: string;
+  useFactKey?: boolean;
   quote?: string;
   angle: string;
   question: string;
@@ -106,7 +111,7 @@ const fields: Record<string, string> = {
   时间复杂度: "的时间复杂度是多少",
   空间复杂度: "的空间复杂度是多少",
 };
-const aliases: Record<string, string> = {
+export const factAliases: Record<string, string> = {
   "supervised learning": "监督学习",
   "unsupervised learning": "无监督学习",
   "reinforcement learning": "强化学习",
@@ -117,7 +122,7 @@ const aliases: Record<string, string> = {
   clustering: "聚类",
   "dimensionality reduction": "降维",
 };
-const display = (name: string) => aliases[name.toLowerCase()] || name;
+const display = (name: string) => factAliases[name.toLowerCase()] || name;
 const labelKey = (name: string) =>
   [display(name), name].filter((v, i, a) => a.indexOf(v) === i).join("|");
 
@@ -154,8 +159,92 @@ function sections(lines: string[]) {
   );
 }
 
+// Layout labels, footers and orphaned clauses are not learning objectives.
+// These checks are for generated material only. Never reject a student's edit.
+const metadata =
+  /(?:\.(?:md|txt|docx?|pptx?|pdf|html?|png|jpe?g)\b|https?:\/\/|www\.|(?:19|20)\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}|(?:^|\s)\d+\s*\/\s*\d+\s+(?:[A-Z]{3}|20\d\d)|\bUNIVERSITY\b|[�\uE000-\uF8FF])/i;
+const label =
+  /^(?:\d+[.、]\s*)?(?:第?[一二三四五六七八九十\d]+[步章节轮]|(?:阶段|算法|方法|步骤)[一二三四五六七八九十\d]*|(?:基本|主要|核心|关键|具体|算法|优化|学习)?(?:条件|目标|概念|操作|原理|机制|思想|问题|方法|内容|流程|思路|步骤|特点|优点|缺点|意义|任务|优势|局限|结论|策略|挑战)|例子|示例|举例|总结|定义|例题|解答|答案|结果|求解|适用场景|应用场景|求解方法|输入|输出|注意事项|说明|证明|分析|本页|definition|advantages?|disadvantages?|examples?|solutions?|summary|key operation|optimization objective|possible solutions?)$/i;
+
+export function badGeneratedCard(question: string, answer: string) {
+  return (
+    metadata.test(question) ||
+    metadata.test(answer) ||
+    /课件中[，,\s]*哪一项对应|在任务要求上有什么区别|请回忆本页|补全课件中的概念|^当.+[：:].+时，会发生什么/.test(
+      question,
+    ) ||
+    label.test(answer.trim().replace(/[。.]$/, "")) ||
+    [...question.matchAll(/「([^」]+)」/g)].some((m) => label.test(m[1].trim()))
+  );
+}
+
+export function topicLabel(text: string) {
+  return (
+    metadata.test(text) ||
+    label.test(text.trim()) ||
+    Object.hasOwn(fields, text.trim())
+  );
+}
+
+function namedTopic(text: string) {
+  const name = text.trim();
+  return (
+    usable(name) &&
+    name.length <= 50 &&
+    !fragment(name) &&
+    !topicLabel(name) &&
+    !/^(?:这|那|剩下|最常|我们|它|其中|例如|由于|因此|以上|下面|该|如果|假设|当|尝试|对每|重复|用验证|有\s*\d|(?:this|these|those|that|it|if|when|which|there|each|a point|we|then)\b)/i.test(
+      name,
+    ) &&
+    !/[？?。！!；;：:=→⇒“”]|[,+/—-]$|(?:的|则|会|了|是|为|包括|通过|需要|可以|具有|的是|目标|步骤|思路|策略|方法如下)$/.test(
+      name,
+    ) &&
+    !/\b(?:is|are|then|was|were|using|can|has|have)\b/i.test(name) &&
+    (/[\u3400-\u9fff]{2}/.test(name) || /[a-zA-Z]{3}|^[A-Z]{2}$/.test(name))
+  );
+}
+
+function complete(text: string) {
+  return (
+    usable(text) &&
+    !fragment(text) &&
+    !metadata.test(text) &&
+    !/[?？]|(?:例如|因此|并满足|以及|如下|这个|通过|因为|这一|对于|从而|包括|可以|需要|必须|来自|或是|进行|使用|[^一]的|等|[，,：:、=…])$/.test(
+      text,
+    ) &&
+    !/\b(?:there|that|which|when|where|whether|then|is|are|the|an?|of|to|for|by|with|and|or|if|using|given|all|from|designed|composed|interconnected|its|these|between|than)\s*[.]?$/i.test(
+      text,
+    )
+  );
+}
+
+// A physical line break may cut a word in half. Join only a short,
+// visibly completed continuation; never concatenate the following caption.
+function fieldAnswer(raw: string, next: string) {
+  let text = raw.trim();
+  if (!text || /^[*]|(?:如下|然后考察)$/.test(text)) return;
+  if (
+    next &&
+    !/^(?:简单来说|换句话说|例如|举例|综上|小结)/.test(next) &&
+    !/[。.!！]$/.test(text) &&
+    !/^[•●▪◆➢\d（(]|^[^：:]{2,22}[:：]|^[^。！？]{2,40}[(（]/.test(next)
+  ) {
+    if (
+      !/^[\u3400-\u9fff]{1,32}。$/.test(next) ||
+      !/(?:于|中|上|在|的|与|和)$/.test(text)
+    )
+      return;
+    text += next;
+  }
+  if (
+    complete(text) &&
+    !/(?:独立于|其中|以便|针对|适用于|而是|用于|为其)$/.test(text)
+  )
+    return text;
+}
+
 export function extractFacts(
-  page: Pick<Page, "title" | "text" | "formula">,
+  page: Pick<Page, "title" | "text" | "formula" | "ocrDone" | "autoQuestion">,
 ): Fact[] {
   const title = simpleTitle(page.title || "");
   const lines = (page.text || "")
@@ -164,24 +253,33 @@ export function extractFacts(
     .map((x) => x.trim())
     .filter(Boolean);
   const facts: Fact[] = [];
+  const scanned =
+    page.ocrDone ||
+    lines.some((l) => /\.(?:md|pdf|pptx?)\s+(?:19|20)\d{2}[-/.]/i.test(l));
+  const example = /案例|举例|示例|例题|^例子|\b(?:example|case study)\b/i.test(
+    title,
+  );
   const add = (
     angle: string,
     question: string,
     answer: string,
     test?: Fact["test"],
+    reason?: string,
   ) => {
     if (
-      !usable(answer) ||
+      !complete(answer) ||
+      badGeneratedCard(question, answer) ||
       genericQuestion(question) ||
       facts.some((f) => canonical(f.question) === canonical(question))
     )
-      return;
-    facts.push({ angle, question, answer, test });
+      return false;
+    if (test && badGeneratedCard(test.question, test.answer)) test = undefined;
+    facts.push({ angle, question, answer, test, reason });
+    return true;
   };
   const groups = sections(lines);
   for (const { name, detail } of groups) {
     const term = display(name);
-    const cue = detail.replace(/[.。；]+$/, "");
     if (
       /^(?:supervised learning|监督学习)$/i.test(name) &&
       /\blabeled training data|带标签/i.test(detail)
@@ -235,69 +333,22 @@ export function extractFacts(
       );
       continue;
     }
-    if (normalize(cue).includes(normalize(name))) continue;
-    const prompt =
-      /\b(?:infer|learn|find|predict|objective|goal)\b|目标|学习|寻找/i.test(
-        cue,
-      )
-        ? "的学习目标是什么"
-        : /优点|缺点|优势|advantage|benefit/i.test(cue)
-          ? "有什么优势或局限"
-          : "有哪些特征";
-    add("目标辨析", "「" + term + "」" + prompt + "？", detail, {
-      question: "根据这段描述判断对应的概念：" + cue + "。",
-      answer: term,
-      points: [labelKey(name)],
-    });
   }
-  if (groups.length >= 2) {
-    const [a, b] = groups;
-    if (
-      display(a.name) === "监督学习" &&
-      display(b.name) === "无监督学习" &&
-      /labeled/i.test(a.detail) &&
-      /unlabeled/i.test(b.detail)
-    ) {
-      add(
-        "对比",
-        "监督学习和无监督学习在训练信号上有何区别？",
-        "前者使用带标签的样本，后者从无标签的数据中发现结构。",
-        {
-          question:
-            "任务一要从无标签的数据里发现结构，任务二要从带标签数据学习映射。按顺序写出两种学习方式。",
-          answer: "无监督学习、监督学习",
-          points: [labelKey(b.name), labelKey(a.name)],
-        },
-      );
-    } else if (
-      !normalize(a.detail).includes(normalize(a.name)) &&
-      !normalize(b.detail).includes(normalize(b.name))
-    ) {
-      add(
-        "对比",
-        "「" +
-          display(a.name) +
-          "」和「" +
-          display(b.name) +
-          "」在任务要求上有什么区别？",
-        display(a.name) +
-          "：" +
-          a.detail +
-          "\n" +
-          display(b.name) +
-          "：" +
-          b.detail,
-        {
-          question:
-            "下列描述分别对应哪两个概念？请按顺序作答。\n① " +
-            b.detail +
-            "\n② " +
-            a.detail,
-          answer: display(b.name) + "、" + display(a.name),
-          points: [labelKey(b.name), labelKey(a.name)],
-        },
-      );
-    }
+  // Compare only when the actual dimension of the comparison is known.
+  const a = groups.find((g) => display(g.name) === "监督学习");
+  const b = groups.find((g) => display(g.name) === "无监督学习");
+  if (a && b && /labeled/i.test(a.detail) && /unlabeled/i.test(b.detail)) {
+    add(
+      "对比",
+      "监督学习和无监督学习在训练信号上有何区别？",
+      "前者使用带标签的样本，后者从无标签的数据中发现结构。",
+      {
+        question:
+          "任务一要从无标签的数据里发现结构，任务二要从带标签数据学习映射。按顺序写出两种学习方式。",
+        answer: "无监督学习、监督学习",
+        points: [labelKey(b.name), labelKey(a.name)],
+      },
+    );
   }
   // A taxonomy alone does not establish which output is continuous. Only
   // construct the transfer exercise when both contrasts occur in the evidence.
@@ -325,184 +376,183 @@ export function extractFacts(
     /降维|dimensionality reduction/i.test(text) &&
     /无监督|unsupervised/i.test(text)
   ) {
-    add("任务归类", "聚类与降维通常属于哪类学习任务？", "无监督学习", {
-      question:
-        "一批样本没有类别标签，需要把相似样本自动分组。应使用哪种任务？",
-      answer: "聚类",
-      points: ["聚类|clustering"],
-    });
+    add(
+      "任务归类",
+      "聚类与降维通常属于哪类学习任务？",
+      "无监督学习",
+      {
+        question:
+          "一批样本没有类别标签，需要把相似样本自动分组。应使用哪种任务？",
+        answer: "聚类",
+        points: ["聚类|clustering"],
+      },
+      "关键看训练时是否需要目标标签。聚类按相似性分组，常见的降维方法从数据本身提取结构，两者通常都不需要目标标签。",
+    );
   }
-  let subject = title;
+  // Only attach a field to its own named block. Numbered procedural steps
+  // and diagram labels do not supply a subject. Never inherit a page header
+  // across multiple sections or use an arbitrary "name: value" as a quiz.
+  let subject = !scanned && namedTopic(title) ? title : "";
   const comparisons = new Map<string, { term: string; detail: string }[]>();
   for (let i = 0; i < lines.length; i++) {
-    const line = clean(lines[i]).replace(/^\d+[.、]\s*(?=\D)/, "");
-    if (!usable(line) || fragment(line)) continue;
-    if (
-      line.length <= 55 &&
-      Object.hasOwn(
-        fields,
-        clean(lines[i + 1] || "")
-          .split(/[:：]/)[0]
-          .trim(),
-      ) &&
-      !/[:：。]/.test(line)
-    )
-      subject = line;
-    const pair = line.match(/^([^：:]{2,38})\s*[:：]\s*(.{2,140})$/);
-    if (
-      pair &&
-      usable(pair[2]) &&
-      !/一句话|如图|注意事项|参考|来源|页码/.test(pair[1])
-    ) {
-      const name = pair[1].trim(),
-        answer = pair[2].trim();
-      if (
-        Object.hasOwn(fields, name) &&
-        usable(subject) &&
-        !Object.hasOwn(fields, subject) &&
-        !fragment(answer) &&
-        !/^(?:考察|如下)|(?:然后考察|如下)$/.test(answer)
-      ) {
-        add(name, "「" + subject + "」" + fields[name] + "？", answer);
-        const peers = comparisons.get(name) || [];
-        if (
-          !peers.some((p) => p.term === subject || p.detail === answer) &&
-          !answer.includes(subject)
-        ) {
-          peers.push({ term: subject, detail: answer });
-          comparisons.set(name, peers);
-        }
-      } else if (
-        !Object.hasOwn(fields, name) &&
-        canonical(name) !== canonical(title) &&
-        !/^(?:主要|核心|方式\s*\d|Problem$|Correct$|Results$|In total$|Task [A-Z]$|⚫)/i.test(
-          name,
-        ) &&
-        !fragment(name) &&
-        !fragment(answer) &&
-        !/[？?=,，<>]|^\d/.test(name) &&
-        answer.length >= 12 &&
-        !/[=∈]|[，,]$|\d{4}|et al/i.test(answer) &&
-        !answer.includes(name)
-      )
-        add(
-          "概念辨认",
-          "课件中，哪一项对应“" + answer.replace(/[。.]$/, "") + "”？",
-          name,
-        );
+    const raw = clean(lines[i]);
+    const line = raw.replace(/^\d+[.、]\s*(?=\D)/, "");
+    if (metadata.test(line)) {
+      subject = "";
+      continue;
     }
+    const field = line.match(/^([^:：]{2,12})\s*[:：]\s*(.*)$/);
+    if (
+      field &&
+      Object.hasOwn(fields, field[1]) &&
+      !/^(?:步骤|流程)[：:].*(?:→|->|⇒)/.test(line)
+    ) {
+      const name = field[1];
+      const answer = fieldAnswer(field[2], lines[i + 1] || "");
+      if (
+        !subject ||
+        !answer ||
+        (scanned &&
+          /[•*=＋＝]|[一-龥][oO]\b|\b[Oo]\b|其中|注意[：:]|[a-zA-Z]\s*[＋＝]/.test(
+            answer,
+          ))
+      )
+        continue;
+      // A prerequisite alone cannot explain how a method works.
+      const ask =
+        /机制/.test(name) && /^(它)?需要/.test(answer)
+          ? fields["条件"]
+          : fields[name];
+      if (!add(name, "「" + subject + "」" + ask + "？", answer)) continue;
+      const peers = comparisons.get(name) || [];
+      if (
+        !peers.some((p) => p.term === subject || p.detail === answer) &&
+        !answer.includes(subject)
+      ) {
+        peers.push({ term: subject, detail: answer });
+        comparisons.set(name, peers);
+      }
+      continue;
+    }
+    const heading = line.replace(/[：:]$/, "");
+    const beforeField = Object.hasOwn(
+      fields,
+      clean(lines[i + 1] || "")
+        .split(/[:：]/)[0]
+        .trim(),
+    );
+    const numberedName =
+      raw !== line && /^[^，。！？]{2,45}[（(].+[)）]/.test(heading);
+    if (beforeField || numberedName) {
+      if (
+        namedTopic(heading) &&
+        !/[，,]/.test(heading.replace(/[（(][^）)]*[）)]/g, ""))
+      )
+        subject = heading;
+      else if (numberedName || !/[。！？，,:：]/.test(line)) subject = "";
+    }
+    if (scanned || example || !usable(line) || line === title) continue;
+    // Only full statements with a named subject support automatic recall.
+    // A loose "is", a bullet followed by a diagram or a pair of adjacent
+    // headings gives no reliable evidence about the relationship.
     for (const part of line.split(/[。；]/).map(clean)) {
-      if (!usable(part) || /[?？]/.test(part)) continue;
-      const def = part.match(
-        /^(.{2,30}?)(是指|指的是|定义为|称为|是一种|是一个|就是|是|用于|用来|通过|包括|包含|分为|由|取决于|适用于|需要满足|可以解决)(.{3,150})$/,
-      );
-      const en = part.match(
-        /^([A-Za-z][A-Za-z -]{1,36}?)\s+(is defined as|refers to|is used to|is|are|means|consists of)\s+(.{6,135})$/i,
-      );
+      if (!complete(part)) continue;
       const condition = part.match(
-        /^(?:当|如果|若)(.{2,55}?)(?:时)?[，,]\s*(?:则|就)?(.{3,100})$/,
+        /^(?:当|如果|若)(.{3,55}?)时?[，,](?:则|就)?(.{4,100})$/,
       );
-      if (condition) {
+      if (
+        condition &&
+        namedTopic(title) &&
+        !/[:：]|^(?:也|它|有 |我们|这|那|刚才|前面)/.test(condition[1]) &&
+        !/恭喜|他们|它们|上面|上述/.test(part) &&
+        /[。；]$/.test(line)
+      ) {
         add(
           "条件推断",
-          "当" + condition[1] + "时，会发生什么？",
+          "在「" +
+            title +
+            "」中，当" +
+            condition[1].trim() +
+            "时，会发生什么？",
           condition[2],
           {
             question:
-              "要得到“" + condition[2] + "”这一结果，课件给出的前提是什么？",
+              "在「" +
+              title +
+              "」中，要得到“" +
+              condition[2] +
+              "”这一结果，前提是什么？",
             answer: condition[1],
             points: answerPoints(condition[1]),
           },
         );
         continue;
       }
-      const action = part.match(
-        /^([\u3400-\u9fffA-Za-z -]{2,18}?)(寻找|最小化|最大化|依赖于|依赖|负责|要求|利用|需要|采用|优化)([^，,]{3,60})$/,
-      );
-      if (
-        action &&
-        !fragment(action[1]) &&
-        !fragment(action[3]) &&
-        !/^(它|通过|其中|这些|我们)/.test(action[1])
-      ) {
-        add(
-          "机制",
-          "「" + action[1].trim() + "」" + action[2] + "什么？",
-          action[3].trim(),
-        );
+      if (/^(?:步骤|流程|操作顺序)[：:]/.test(part) && namedTopic(title)) {
+        const steps = part
+          .replace(/^.+?[：:]\s*/, "")
+          .split(/(?:→|->|⇒)/)
+          .map((s) => s.trim());
+        if (
+          steps.length >= 3 &&
+          steps.every((s) => complete(s) && s.length <= 26 && !/[=+]/.test(s))
+        ) {
+          add(
+            "步骤",
+            "在「" +
+              title +
+              "」中，从“" +
+              steps[0] +
+              "”到“" +
+              steps.at(-1) +
+              "”还需要哪些步骤？",
+            steps.slice(1, -1).join(" → "),
+          );
+        }
         continue;
       }
-      if (def || en) {
-        const [, name, verb, body] = (def || en)!;
-        if (
-          /[，,;:：=]|^(?:这|它|其中|因此|我们|所以|如果|当|由于|这里|一个|the following|these|there|it |this )/i.test(
-            name,
-          ) ||
-          fragment(name) ||
-          fragment(body) ||
-          /\b(?:when|that|has|have|had|can|if|are|will|not|which)\b/i.test(
-            name,
-          ) ||
-          /^(?:不是|否|什么|为了|not |no |how |to )/i.test(body)
-        )
-          continue;
-        const term = name.trim();
-        const reverse = {
-          question: "哪一个概念符合描述“" + body.replace(/[.]$/, "") + "”？",
-          answer: term,
-          points: [labelKey(term)],
-        };
-        if (/包括|包含|分为|consists of/i.test(verb))
-          add(
-            "组成",
-            "「" +
-              term +
-              "」" +
-              (verb === "分为" ? "可以分为哪几类" : "由哪些部分组成") +
-              "？",
-            body,
-          );
-        else if (/用于|用来|可以解决|is used to/i.test(verb))
-          add(
-            "用途",
-            "「" +
-              term +
-              "」" +
-              (verb === "适用于" ? "在什么场景下适用" : "的用途是什么") +
-              "？",
-            body,
-            reverse,
-          );
-        else if (verb === "通过")
-          add("机制", "「" + term + "」是通过什么方式实现的？", body);
-        else if (verb === "需要满足" || verb === "取决于")
-          add("适用条件", "「" + term + "」" + verb + "什么条件？", body);
-        else if (verb === "由" && /组成|构成/.test(body))
-          add("组成", "「" + term + "」由哪些部分组成？", body);
-        else if (
-          verb !== "由" &&
-          verb !== "称为" &&
-          !normalize(body).includes(normalize(term))
-        )
-          add("定义", "「" + term + "」如何定义？", part, reverse);
-      }
-      const steps = part.split(/(?:→|->|⇒)/).map((s) => s.trim());
+      const def = part.match(
+        /^(.{2,30}?)(是指|指的是|定义为|是一种|是一个|用于|用来|包括|包含|分为|取决于|需要满足|可以解决)(.{4,145})$/,
+      );
+      const en = part.match(
+        /^([A-Za-z][A-Za-z -]{1,36}?)\s+(is defined as|refers to|is used to|is|are|means|consists of)\s+(.{6,135}\.)$/i,
+      );
+      if (!def && !en) continue;
+      const [, name, verb, body] = (def || en)!;
+      const term = name.trim();
       if (
-        steps.length >= 3 &&
-        steps.every((s) => s.length >= 2 && s.length <= 26 && !/[=+]/.test(s))
-      ) {
+        !namedTopic(term) ||
+        /^(?:更新后的|the |selecting |maximizing |minimizing )/i.test(term) ||
+        !complete(body) ||
+        /[，,;:：=]|\.com|\.org|\.net/.test(name) ||
+        /^(?:不是|否|什么|为了|not |no |how |to )/i.test(body) ||
+        (en &&
+          /^(?:is|are)$/i.test(verb) &&
+          !/^(?:an? |the |defined as|equivalent to)/i.test(body)) ||
+        (def && !/[。；]$/.test(line))
+      )
+        continue;
+      const reverse = {
+        question: "哪一个概念符合描述“" + body.replace(/[.]$/, "") + "”？",
+        answer: term,
+        points: [labelKey(term)],
+      };
+      if (/包括|包含|分为|consists of/i.test(verb))
         add(
-          "步骤",
-          "在「" +
-            title +
-            "」中，从“" +
-            steps[0] +
-            "”到“" +
-            steps.at(-1) +
-            "”还需要哪些步骤？",
-          steps.slice(1, -1).join(" → "),
+          "组成",
+          "「" +
+            term +
+            "」" +
+            (verb === "分为" ? "可以分为哪几类" : "由哪些部分组成") +
+            "？",
+          body,
         );
-      }
+      else if (/用于|用来|可以解决|is used to/i.test(verb))
+        add("用途", "「" + term + "」的用途是什么？", body, reverse);
+      else if (verb === "需要满足" || verb === "取决于")
+        add("适用条件", "「" + term + "」" + verb + "什么条件？", body);
+      else if (!normalize(body).includes(normalize(term)))
+        add("定义", "「" + term + "」如何定义？", part, reverse);
     }
   }
   // Two methods described along the same dimension support a matching test.
@@ -531,33 +581,19 @@ export function extractFacts(
     };
     break;
   }
-  // A complete statement with an explicit subject can support a cloze even
-  // when no definition, comparison or step sequence was detected.
-  if (
-    !facts.length &&
-    title.length >= 2 &&
-    title.length <= 32 &&
-    usable(title) &&
-    !fragment(title)
-  ) {
-    for (const line of lines.map(clean)) {
-      if (
-        !usable(line) ||
-        !line.startsWith(title) ||
-        line.length < title.length + 12 ||
-        !/[。.]$/.test(line) ||
-        /[=<>?？]/.test(line)
-      )
-        continue;
-      const rest = line.slice(title.length);
-      if (rest.includes(title) || !/^([\u3400-\u9fff]|\s+[a-z])/.test(rest))
-        continue;
-      add("语境填空", "补全课件中的概念：____" + rest, title);
-      break;
-    }
-  }
+  // Only explicitly typeset or labelled equations can be clozes. Flattened
+  // PDF fractions often present just the denominator on the "=" line.
   for (const formula of page.formula || []) {
     if (
+      scanned ||
+      example ||
+      !namedTopic(title) ||
+      !lines.some(
+        (l) =>
+          l.includes(formula) &&
+          (/公式|formula/i.test(l) || l.includes("$" + formula + "$")),
+      ) ||
+      metadata.test(formula) ||
       !reliablePlainFormula(formula) ||
       formula.split("=").length !== 2 ||
       /[≈≠≤≥]|[\u{1D400}-\u{1D7FF}]/u.test(formula)
@@ -565,7 +601,14 @@ export function extractFacts(
       continue;
     const [left, ...rest] = formula.split("=");
     const right = rest.join("=").trim();
-    if (!right || !left.trim() || left.length > 45) continue;
+    if (
+      !right ||
+      !/\p{L}/u.test(left) ||
+      left.length > 45 ||
+      /[:：]/.test(left) ||
+      !/\p{L}/u.test(right)
+    )
+      continue;
     facts.push({
       angle: "公式",
       question: "在「" + title + "」中，补全 $" + left + "=\\,?$ 的右侧。",
@@ -573,6 +616,15 @@ export function extractFacts(
       exactFormula: true,
     });
   }
+  // Retiring an auto-question must not assign its review history to the next
+  // surviving fact. Older imports remember their original page question.
+  if (
+    facts.length &&
+    (page.autoQuestion
+      ? facts[0].question !== page.autoQuestion
+      : lines.some((l) => /[:：].*[?？]$/.test(l)))
+  )
+    facts[0].useFactKey = true;
   return facts;
 }
 

@@ -60,6 +60,7 @@ import { Studio, STUDIO, type StudioTarget } from "./Studio";
 import { classroomDoc } from "./classroom";
 import { Reader, MapView } from "./Study";
 import { Review } from "./Review";
+import type { CardFocus } from "./cardChat";
 import Capture from "./Capture";
 import "./style.css";
 import "./experience.css";
@@ -96,6 +97,7 @@ type PracticeState =
       key?: string;
       scope?: string[];
       nodeId?: string;
+      setId?: string;
     }
   | { view: 3; selected: string; query: string; kind: string; tab: string }
   | {
@@ -198,11 +200,16 @@ function useApp() {
   const [practiceStart, setPracticeStart] = useState<PracticeState>();
   const practice = useRef<PracticeState | undefined>(undefined);
   const returnToken = useRef(0);
-  const [drawer, showDrawer] = useState<{ q?: string } | null>(null);
-  function ask(q?: string) {
+  const [reviewFocus, setReviewFocus] = useState<CardFocus>();
+  type CardRequest = { id: string; question: string };
+  const [drawer, showDrawer] = useState<{
+    q?: string;
+    cardRequest?: CardRequest;
+  } | null>(null);
+  function ask(q?: string, cardRequest?: CardRequest) {
     setModal("");
     setMenu(false);
-    showDrawer({ q });
+    showDrawer({ q, cardRequest });
   }
   function closeAssistant() {
     showDrawer(null);
@@ -237,7 +244,7 @@ function useApp() {
   );
   const deck = React.useMemo(
     () => studyDeck(all, state),
-    [all, state.marks, state.agent?.practiceSets],
+    [all, state.marks, state.agent?.practiceSets, state.agent?.flashSets],
   );
   const first =
     all.find(
@@ -254,11 +261,15 @@ function useApp() {
     ) ||
     all[0];
   const latest = useRef({ id, state });
+  // Capture a separate revision cursor per load. Queued writes for the
+  // previous workspace must never change the new workspace's revision.
+  const cursor = useRef<{ revision?: string }>({});
   latest.current = { id, state };
   const update = (fn: (s: State) => State) => {
     if (latest.current.id !== id) return;
     const previous = latest.current.state;
     let next = fn(previous);
+    if (next === previous) return;
     if (next.agent?.quiz && previous.agent?.quiz !== next.agent.quiz) {
       const history = recordMistakes(
         previous.agent?.quizMistakes,
@@ -274,8 +285,15 @@ function useApp() {
     }
     latest.current.state = next;
     setState(next);
+    const saveCursor = cursor.current;
     saving = saving
-      .then(() => api("state?space=" + id, next))
+      .then(async () => {
+        const result = await api("state?space=" + id, {
+          ...next,
+          _revision: saveCursor.revision,
+        });
+        saveCursor.revision = result._revision;
+      })
       .catch((e) => fail("保存失败 · " + e.message));
   };
   function mark(key: string, patch: Partial<Item["m"]>) {
@@ -493,7 +511,11 @@ function useApp() {
         await saving;
         const saved = await api("state?space=" + id);
         if (disposed) return;
-        if (loading) setState({ ...empty, ...saved });
+        if (loading) {
+          const { _revision, ...data } = saved;
+          cursor.current = { revision: _revision };
+          setState({ ...empty, ...data });
+        }
         await scan();
       } catch (e: any) {
         if (!disposed) {
@@ -622,6 +644,8 @@ function useApp() {
     back,
     practice,
     practiceStart,
+    reviewFocus: view === 2 ? reviewFocus : undefined,
+    setReviewFocus,
     openPractice,
     previous: navHistory[navHistory.length - 1],
     returnTo,

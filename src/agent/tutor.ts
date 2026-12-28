@@ -3,7 +3,7 @@ import type { Item, State } from "../core.ts";
 import { normalize } from "../retrieve.ts";
 import { activeExamSignals } from "./exam-signals.ts";
 import { canonical, genericQuestion } from "./facts.ts";
-import { quizPages, quizRequest, scopeLabel } from "./quizScope.ts";
+import { quizPages, scopeLabel } from "./quizScope.ts";
 import type {
   ExamSignal,
   QuizOptions,
@@ -422,7 +422,7 @@ export function startQuizText(session: QuizSession) {
       ? "没有唯一匹配到指定章节。请在“模拟作答”里选择课件和页码，原练习已保留。"
       : "这个范围还没有可用题目。可以扩大范围或给课件补充自测题。";
   return (
-    `已按「${scopeLabel(session.options)}」生成 ${session.questions.length} 道模拟题。${session.questions.length < (session.options?.count || 0) ? "范围内可用的不同题目不足，已按实际数量出题。" : ""}建议点左侧“模拟作答”进入专用页面；也可以直接在这里回答。\n\n` +
+    `已按「${scopeLabel(session.options)}」生成 ${session.questions.length} 道模拟题。${session.questions.length < (session.options?.count || 0) ? "范围内可用的不同题目不足，已按实际数量出题。" : ""}可以在这里提问，回车不会判分。答题请点输入框上方的提交按钮，也可以到“模拟作答”继续。\n\n` +
     questionText(session.questions[0], 0, session.questions.length)
   );
 }
@@ -502,41 +502,45 @@ export function gradeQuizAnswer(question: QuizQuestion, input: string) {
   return { score, correct: score >= 0.55 };
 }
 
-export function isQuizResponse(session: QuizSession, input: string) {
-  if (quizRequest.test(input)) return false;
+// Only a question actually presented in this chat owns a submit action.
+// An unfinished session on the practice page is not a chat mode.
+export function chatQuiz(state: State) {
+  const quiz = state.agent?.quiz;
+  if (quiz?.status !== "answering") return;
+  const task = quiz.questions[quiz.index];
+  if (!task || quiz.answers.some((a) => a.questionId === task.id && !a.skipped))
+    return;
+  const shown = [...state.chat]
+    .reverse()
+    .find((m) => m.agent?.intent === "quiz")?.quizTurn;
+  if (shown?.sessionId === quiz.id && shown.questionId === task.id) return quiz;
+}
+
+export function quizCommand(input: string) {
   const command = input.trim().replace(/[。！!\s]/g, "");
-  if (
-    /^(?:提示|给点提示|不知道方向|跳过|不会|不知道|没思路|退出|结束|停止)(?:模拟|测验|练习)?$/.test(
-      command,
-    )
-  )
-    return true;
-  // Questions and commands for other Agent tools must retain their normal
-  // route even while a quiz is waiting for an answer.
-  if (
-    /哪些|什么|为什么|怎么|如何|哪一|帮我|给我|搭建|框架|知识图谱|考试重点|考情线索|回放里|老师.*(?:提过|说过)|生成.{0,6}(?:题|模拟)|重新开始|换一组|查看.*(?:本|错题|进度)|记住|忘记|错题本/.test(
-      input,
-    )
-  )
+  if (/^(?:退出|结束|停止)(?:模拟|测验|练习)$/.test(command)) return "end";
+  if (/^(?:提示|给点提示|不知道方向)$/.test(command)) return "hint";
+  if (/^(?:跳过|不会|不知道|没思路)$/.test(command)) return "skip";
+}
+
+// Grade on an explicit submit action only. Free text can be a request for
+// help even when it contains every key point or has no question mark.
+export function isQuizResponse(
+  session: QuizSession,
+  input: string,
+  action: "ask" | "submit" = "ask",
+) {
+  const task = session.questions[session.index];
+  if (!task || session.status !== "answering" || !input.trim()) return false;
+  if (session.answers.some((a) => a.questionId === task.id && !a.skipped))
     return false;
-  const question = session.questions[session.index];
-  if (
-    !question ||
-    session.answers.some((a) => a.questionId === question.id && !a.skipped)
-  )
-    return false;
-  const answer = clean(input);
-  if (question.type === "choice")
-    return (
-      /^[a-h]+$/.test(answer) ||
-      !!question.options?.some((option) => {
-        const text = clean(option.replace(/^[A-H][.、．:]?\s*/, ""));
-        return text.length >= 2 && (answer === text || answer.includes(text));
-      })
-    );
-  if (question.type === "true_false")
-    return /^(?:对|正确|是|错|错误|否|true|false|t|f)$/.test(answer);
-  return answer.length >= 1;
+  if (action === "submit") return true;
+  const command = quizCommand(input);
+  return (
+    command === "end" ||
+    command === "hint" ||
+    (command === "skip" && /^跳过[。！!\s]*$/.test(input.trim()))
+  );
 }
 
 export function answerQuiz(
@@ -547,12 +551,8 @@ export function answerQuiz(
   stay = false,
 ) {
   const command = input.trim();
-  if (
-    !stay &&
-    /^(?:退出|结束|停止)(?:模拟|测验|练习)$/.test(
-      command.replace(/[。！!\s]/g, ""),
-    )
-  )
+  const control = stay ? undefined : quizCommand(command);
+  if (control === "end")
     return {
       session: { ...session, status: "finished" as const, updatedAt: now },
       reply: "模拟对答已结束。本次作答记录仍保存在当前工作区。",
@@ -561,14 +561,9 @@ export function answerQuiz(
   const question = session.questions[session.index];
   if (!question)
     return { session, reply: "当前没有待回答的题目。", finished: true };
-  if (
-    !stay &&
-    /^(?:提示|给点提示|不知道方向)$/.test(command.replace(/[。！!\s]/g, ""))
-  )
+  if (control === "hint")
     return { session, reply: `提示：${question.hint}`, finished: false };
-  const skipped =
-    !stay &&
-    /^(?:跳过|不会|不知道|没思路)$/.test(command.replace(/[。！!\s]/g, ""));
+  const skipped = control === "skip";
   if (
     session.status === "finished" ||
     session.answers.some((a) => a.questionId === question.id && !a.skipped)

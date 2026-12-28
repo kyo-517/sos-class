@@ -1,7 +1,13 @@
 import type { Item } from "../core.ts";
 import type { KnowledgeNode } from "./types.ts";
 import { duplicate } from "./deck.ts";
-import { canonical, genericQuestion, sameTopic, type Fact } from "./facts.ts";
+import {
+  badGeneratedCard,
+  canonical,
+  genericQuestion,
+  sameTopic,
+  type Fact,
+} from "./facts.ts";
 export type Supplement = Fact & {
   nodeId: string;
   source: string;
@@ -75,6 +81,8 @@ export function parseQuestions(
     if (
       genericQuestion(row.question) ||
       genericQuestion(test.question) ||
+      badGeneratedCard(row.question, row.answer) ||
+      badGeneratedCard(test.question, test.answer) ||
       duplicate(row, test)
     )
       continue;

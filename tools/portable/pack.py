@@ -70,7 +70,7 @@ def package(target):
     entry = "Start.sh" if target.startswith("linux") else launcher
     copy("tools/portable/"+launcher, entry)
     (stage / entry).chmod(0o755)
-    for mod in ["core","share","context","hybrid","retrieve","exam","chapters","replay","formula","pdfOcr","rerank"]:
+    for mod in ["core","share","context","followup","hybrid","retrieve","exam","chapters","replay","formula","pdfOcr","rerank"]:
         copy("src/"+mod+".ts")
     for f in Path("src/agent").glob("*.ts"):
         copy(f)

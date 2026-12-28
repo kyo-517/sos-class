@@ -253,7 +253,7 @@ function providerFailure(status, code, detail) {
 // Adapter for OpenAI-compatible Chat Completions endpoints. It keeps vendor
 // extensions optional, accepts both string and multipart text responses, and
 // retries only for two common parameter-version differences.
-export async function tutor(prompt, history, config = {}, limit = 2400, signal) {
+export async function tutor(prompt, history, config = {}, limit = 2400, signal, purpose) {
   const key = config.base ? config.key : process.env.MODEL_KEY;
   const base = (
     config.base ||
@@ -274,12 +274,18 @@ export async function tutor(prompt, history, config = {}, limit = 2400, signal) 
     { role: "user", content: prompt },
   ];
   let tokenField = "max_tokens";
-  // One legacy DashScope model needs thinking disabled to return its final
-  // text. Keep this opt-in and remove it automatically if a gateway rejects it.
-  let disableThinking = config.name === "qwen-flash";
+  // A structured batch can exhaust the output budget before the first
+  // JSON item. GLM-5.4 always reasons, but supports a lower effort level.
+  const glmBatch = purpose === "flashcards" && /^(?:zhipu\/)?glm-5\.4$/i.test(model);
+  let lowerEffort = glmBatch;
+  const timeoutSeconds = glmBatch ? 180 : 90;
+  let disableThinking =
+    config.name === "qwen-flash" ||
+    (purpose === "flashcards" && /^qwen[34](?:[.-]|$)/i.test(model));
   let response, payload;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
+      const timeout = AbortSignal.timeout(timeoutSeconds * 1000);
       response = await fetch(base + "/chat/completions", {
         method: "POST",
         headers: {
@@ -289,21 +295,26 @@ export async function tutor(prompt, history, config = {}, limit = 2400, signal) 
         body: JSON.stringify({
           model,
           [tokenField]: limit,
+          ...(lowerEffort ? { reasoning_effort: "low" } : {}),
           ...(disableThinking ? { enable_thinking: false } : {}),
           messages,
         }),
         redirect: "error",
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch (error) {
       if (error?.name === "TimeoutError" || error?.name === "AbortError")
-        throw Error("模型服务在 90 秒内没有完成响应，请稍后重试或检查该模型的状态");
+        throw Error(`模型服务在 ${timeoutSeconds} 秒内没有完成响应，请稍后重试或检查该模型的状态`);
       throw Error("无法连接模型服务，请检查接口地址、网络或本机模型是否已启动");
     }
     payload = await response.json().catch(() => null);
     if (response.ok) break;
     const detail = providerDetail(payload);
     let retry = false;
+    if (lowerEffort && [400, 422].includes(response.status) && /reasoning.?effort/i.test(detail)) {
+      lowerEffort = false;
+      retry = true;
+    }
     if (
       disableThinking &&
       [400, 422].includes(response.status) &&

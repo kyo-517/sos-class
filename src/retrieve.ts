@@ -12,7 +12,7 @@ export const normalize = (s: string) =>
     )
     .replace(/([a-z])[_-](?=[a-z])/g, "$1")
     .replace(/\s+/g, " ");
-const words = (s: string) => [
+export const words = (s: string) => [
   ...new Set(
     (s.match(/[a-z]+[0-9]*|\d+|[\u3400-\u9fff]+/g) || []).flatMap((w) =>
       w.length < 2 || !/[\u3400-\u9fff]/.test(w)

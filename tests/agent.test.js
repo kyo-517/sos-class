@@ -186,3 +186,89 @@ test("connection test falls back to chat when a compatible gateway has no models
     server.close();
   }
 });
+
+test("Qwen flash batches reserve space for JSON without changing normal chat", async () => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const payload = JSON.parse(body);
+    requests.push(payload);
+    if (requests.length === 2 && payload.enable_thinking === false) {
+      res.statusCode = 422;
+      return res.end(
+        JSON.stringify({ error: { message: "Unsupported enable_thinking" } }),
+      );
+    }
+    res.end(JSON.stringify({ choices: [{ message: { content: "[]" } }] }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const config = {
+      base: "http://127.0.0.1:" + server.address().port + "/v1",
+      name: "qwen4-max",
+      key: "",
+    };
+    await tutor("追问", [], config);
+    await tutor("出题", [], config, 5500, undefined, "flashcards");
+    await tutor("复核", [], config, 4000, undefined, "flashcards");
+    await tutor(
+      "出题",
+      [],
+      { ...config, name: "provider-alias" },
+      5500,
+      undefined,
+      "flashcards",
+    );
+    assert.deepEqual(
+      requests.map((r) => r.enable_thinking),
+      [undefined, false, undefined, false, undefined],
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("GLM-5.4 lowers reasoning effort only for card batches and retries unsupported options", async () => {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body));
+    if (requests.length === 2) {
+      res.statusCode = 400;
+      return res.end(
+        JSON.stringify({ error: { message: "unsupported reasoning_effort" } }),
+      );
+    }
+    res.end(JSON.stringify({ choices: [{ message: { content: "[]" } }] }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const config = {
+      base: "http://127.0.0.1:" + server.address().port + "/v1",
+      name: "glm-5.4",
+    };
+    await tutor("追问", [], config);
+    await tutor("出题", [], config, 7200, undefined, "flashcards");
+    await tutor(
+      "复核",
+      [],
+      { ...config, name: "ZHIPU/GLM-5.4" },
+      4000,
+      undefined,
+      "flashcards",
+    );
+    assert.deepEqual(
+      requests.map((r) => r.reasoning_effort),
+      [undefined, "low", undefined, "low"],
+    );
+    assert.ok(requests.every((r) => !("enable_thinking" in r)));
+    assert.deepEqual(
+      requests.map((r) => r.max_tokens),
+      [2400, 7200, 7200, 4000],
+    );
+  } finally {
+    server.close();
+  }
+});

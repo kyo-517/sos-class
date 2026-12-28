@@ -73,8 +73,10 @@ export type Mark = {
   cardAt?: number;
 };
 export type Message = {
+  quizTurn?: { sessionId: string; questionId: string };
   fullReplay?: boolean;
   follow?: boolean;
+  replyTo?: number;
   retrieval?: string;
   outline?: import("./context.ts").Branch[];
   local?: boolean;
@@ -105,6 +107,7 @@ export type State = {
   marks: Record<string, Mark>;
   events: { type: string; at: number; fresh?: boolean }[];
   chat: Message[];
+  cardChats?: Record<string, (Message & { hint?: boolean })[]>;
   links: string[][];
 };
 export const empty: State = {
@@ -318,14 +321,15 @@ export function plan(all: Item[], state: State, now: number) {
       !isScope(role(x.d, state)) &&
       role(x.d, state) !== "仅阅读" &&
       !omitted(state, x.d, x.i) &&
-      (!x.ocrDone || !!x.m.question || !!x.m.answer),
+      (!x.ocrDone || !!x.m.question || !!x.m.answer || !!x.card?.setId),
   );
   const repeat = eligible.filter((x) => x.m.due || x.m.wrong);
   const fresh = eligible.filter(
     (x) =>
       !x.m.due &&
       !x.m.wrong &&
-      (x.seen ||
+      (x.card?.setId ||
+        x.seen ||
         x.m.note ||
         x.m.answer ||
         x.d.ext === "quiz" ||

@@ -1,3 +1,6 @@
+import { useCardChat } from "./useCardChat";
+import { explainCard, hintCard } from "./cardChat";
+import { MathText } from "./MathFormula";
 import { backfill, sourceChecks, priorMessages, type Branch } from "./context";
 import { frameworkRevision } from "./agent/framework";
 import {
@@ -22,7 +25,13 @@ import {
   isExamSignalQuery,
   mergeExamSignals,
 } from "./agent/exam-signals";
-import { answerQuiz, gradeQuizWithModel, isQuizResponse } from "./agent/tutor";
+import {
+  answerQuiz,
+  chatQuiz,
+  gradeQuizWithModel,
+  isQuizResponse,
+  quizCommand,
+} from "./agent/tutor";
 import type { AgentIntent, AgentRun, AgentStep } from "./agent/types";
 import { semesterAction, summary, supportedCourse } from "./Semester";
 import { semantic, type Match } from "./hybrid";
@@ -196,7 +205,7 @@ function AgentTrace({ run }: { run: AgentRun }) {
     </details>
   );
 }
-function Response({ m }: { m: Message }) {
+function Response({ m, onReply }: { m: Message; onReply?: () => void }) {
   const a = useStudy();
   const refs = (m.refs || []).map((k) => a.all.find((x) => x.key === k));
   const home = refs.find((r) => r && !isScope(role(r.d, a.state))) || refs[0];
@@ -250,7 +259,8 @@ function Response({ m }: { m: Message }) {
           {m.retrieval}
         </small>
       ) : (
-        m.local && <small>本地检索 · 资料摘录</small>
+        m.local &&
+        m.agent?.intent !== "quiz" && <small>本地检索 · 资料摘录</small>
       )}
       <Answer text={m.text} refs={refs} open={open} />
       {m.fullReplay && (
@@ -269,6 +279,11 @@ function Response({ m }: { m: Message }) {
       {!!refs.length && (
         <>
           <div className="replyActions">
+            {onReply && (
+              <button onClick={onReply} title="本次提问带上这条问答和出处">
+                追问这条
+              </button>
+            )}
             {recording &&
               (a.space?.studio ||
                 recording.d.recording ||
@@ -325,9 +340,9 @@ function Response({ m }: { m: Message }) {
 }
 export function Assistant() {
   const a = useStudy(),
-    [q, set] = useState(""),
-    [busy, wait] = useState(""),
-    [note, tell] = useState(""),
+    [draft, setDraft] = useState(""),
+    [pending, wait] = useState(""),
+    [notice, notify] = useState(""),
     [rewrite, expand] = useState(false),
     [remember, rememberChange] = useState(
       () => localStorage.getItem("context-" + a.id) !== "off",
@@ -336,29 +351,74 @@ export function Assistant() {
       () => localStorage.getItem("sos-assistant-mode") !== "cloud",
     );
   const [resetAt, setResetAt] = useState<Message>();
+  const [target, setTarget] = useState<Message>();
   const cueCache = useRef<{ answer: Message; hits: Match[] } | undefined>(
     undefined,
   );
-  const history = a.state.chat,
+  const focus = a.reviewFocus,
     x = a.view === 6 || a.view === STUDIO ? a.active : undefined,
     cloud = a.config.model && !offline;
-  const last = history.at(-1);
-  const useHistory = remember && !!last && resetAt !== last;
+  const cardChat = useCardChat(!!cloud, remember);
+  const { history, q, set, busy, note, tell, send } = focus
+    ? cardChat
+    : {
+        history: a.state.chat,
+        q: draft,
+        set: setDraft,
+        busy: pending,
+        note: notice,
+        tell: notify,
+        send: sendGeneral,
+      };
+  const targetIndex = !focus && cloud && target ? history.indexOf(target) : -1;
+  const replying = targetIndex > 0;
+  const quiz = focus || replying ? undefined : chatQuiz(a.state);
+  const last = replying ? history[targetIndex] : history.at(-1);
+  const useHistory = !focus && remember && !!last && resetAt !== last;
+  // Selecting a reply shares just that exchange, even if automatic memory
+  // is off. It never includes the answers between the target and this turn.
+  const contextState = useMemo(
+    () =>
+      replying
+        ? { ...a.state, chat: history.slice(targetIndex - 1, targetIndex + 1) }
+        : useHistory
+          ? a.state
+          : { ...a.state, chat: [] },
+    [a.state, history, replying, targetIndex, useHistory],
+  );
   const topic = useMemo(
-    () => (useHistory && cloud ? thread(a.all, a.state) : undefined),
-    [useHistory, cloud, a.all, a.state],
+    () => (cloud && !focus ? thread(a.all, contextState) : undefined),
+    [cloud, focus, a.all, contextState],
+  );
+  useEffect(
+    () => setTarget(undefined),
+    [a.id, focus?.id, cloud, history.length],
   );
   const scroll = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (a.drawer) {
       input.current?.focus({ preventScroll: true });
-      if (a.drawer.q) set(a.drawer.q);
+      if (a.drawer.q) {
+        setTarget(undefined);
+        set(a.drawer.q);
+      }
+      const request = a.drawer.cardRequest;
+      if (request && request.id === focus?.id)
+        void cardChat.send(false, request.question);
     }
   }, [a.drawer]);
   useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [history.length, busy, !!a.drawer]);
+    const log = scroll.current;
+    if (!log) return;
+    // Long explanations should open at the first step, not at the citations.
+    const answer =
+      focus && !busy && history.length ? log.lastElementChild : null;
+    if (answer && answer.clientHeight > log.clientHeight) {
+      log.scrollTop +=
+        answer.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    } else log.scrollTop = log.scrollHeight;
+  }, [history.length, busy, !!a.drawer, focus?.id]);
   const docsRevision = useMemo(
     () => (a.docs.length ? frameworkRevision(a.docs, a.state) : "empty"),
     [a.docs, a.state.exam],
@@ -423,14 +483,18 @@ export function Assistant() {
         })
         .catch((e) => console.warn("Agent 知识图谱增强未完成", e.message));
   }, [a.id, a.loading, knowledgeRev]);
-  async function send(copy = false) {
+  async function sendGeneral(copy = false, action: "ask" | "submit" = "ask") {
     const question = q.trim();
     if (!question || busy) return;
+    if (action === "submit" && !quiz) return;
+    if (replying && !topic)
+      return tell("这条回答的出处已不可用，请取消追问或选择其他回答。");
     wait(question);
     tell("");
     const command = question.replace(/[。？！?!\s]/g, "");
     if (
       !copy &&
+      action === "ask" &&
       /(?:找|打开|看|补|下|取|回到).{0,16}(?:完整(?:的)?(?:课堂)?(?:回放|视频)|原始视频|回放原片)|(?:这节|这个|本节|当前)(?:课的?)?回放找(?:过来|回来)/.test(
         command,
       )
@@ -479,21 +543,18 @@ export function Assistant() {
     }
     if (
       !copy &&
-      a.state.agent?.quiz?.status === "answering" &&
-      isQuizResponse(a.state.agent.quiz, question)
+      quiz &&
+      (action === "submit" || (last?.quizTurn && last !== resetAt)) &&
+      isQuizResponse(quiz, question, action)
     ) {
+      const start = performance.now();
       let modelGrade:
         { score: number; correct: boolean; feedback: string } | undefined;
-      const quizCommand = question.trim().replace(/[。！!\s]/g, "");
-      if (
-        cloud &&
-        !/^(?:提示|给点提示|跳过|不会|不知道|没思路|退出|结束|停止)/.test(
-          quizCommand,
-        )
-      )
+      const control = quizCommand(question);
+      if (cloud && !control)
         try {
           modelGrade = await gradeQuizWithModel(
-            a.state.agent.quiz.questions[a.state.agent.quiz.index],
+            quiz.questions[quiz.index],
             question,
             async (gradePrompt) =>
               (
@@ -509,48 +570,63 @@ export function Assistant() {
           // Fall back to local key-point matching when the model endpoint is
           // unavailable.
         }
-      const result = answerQuiz(
-        a.state.agent.quiz,
-        question,
-        Date.now(),
-        modelGrade,
-      );
-      a.update((s) => ({
-        ...s,
-        agent:
-          s.agent?.quiz === a.state.agent?.quiz
-            ? { ...s.agent, quiz: result.session }
-            : s.agent,
-        chat: [
-          ...s.chat,
-          { user: true, text: question },
-          {
-            text: result.reply,
-            local: true,
-            refs: result.finished
-              ? undefined
-              : [
-                  ...new Set(
-                    result.session.questions
-                      .slice(result.session.index, result.session.index + 1)
-                      .flatMap((item) => item.refs),
-                  ),
-                ],
-            agent: {
-              intent: "quiz",
-              label: result.finished ? "模拟对答总结" : "判分与追问",
-              steps: [
+      const result = answerQuiz(quiz, question, Date.now(), modelGrade);
+      const next = result.session.questions[result.session.index];
+      a.update((s) =>
+        s.agent?.quiz !== quiz
+          ? s
+          : {
+              ...s,
+              agent: { ...s.agent, quiz: result.session },
+              chat: [
+                ...s.chat,
+                { user: true, text: question },
                 {
-                  tool: "grade_and_tutor",
-                  label: "判分并生成反馈",
-                  detail: result.finished ? "本轮完成" : "继续下一题",
-                  ms: 0,
+                  text: result.reply,
+                  local: true,
+                  quizTurn:
+                    !result.finished && next
+                      ? { sessionId: quiz.id, questionId: next.id }
+                      : undefined,
+                  refs:
+                    control === "end"
+                      ? []
+                      : [
+                          ...new Set([
+                            ...quiz.questions[quiz.index].refs,
+                            ...(next?.refs || []),
+                          ]),
+                        ],
+                  agent: {
+                    intent: "quiz",
+                    label: result.finished
+                      ? "模拟对答总结"
+                      : control === "hint"
+                        ? "本题提示"
+                        : control === "skip"
+                          ? "跳过本题"
+                          : "模拟题判分",
+                    steps: [
+                      {
+                        tool: "grade_and_tutor",
+                        label: control
+                          ? "模拟作答"
+                          : modelGrade
+                            ? "模型判分"
+                            : "本地要点判分",
+                        detail: result.finished
+                          ? "本轮结束"
+                          : control === "hint"
+                            ? "保留本题"
+                            : "继续下一题",
+                        ms: Math.round(performance.now() - start),
+                      },
+                    ],
+                  },
                 },
               ],
             },
-          },
-        ],
-      }));
+      );
       set("");
       wait("");
       return;
@@ -567,6 +643,12 @@ export function Assistant() {
             : undefined,
       });
       if (direct) {
+        const created =
+          direct.agent.intent === "quiz" &&
+          direct.state?.agent?.quiz !== a.state.agent?.quiz
+            ? direct.state?.agent?.quiz
+            : undefined;
+        const task = created?.questions[created.index];
         if (
           direct.agent.intent === "knowledge" &&
           !localStorage.getItem("agent-build-" + a.id)
@@ -582,6 +664,10 @@ export function Assistant() {
             { user: true, text: question, local: true },
             {
               text: direct.text,
+              quizTurn:
+                created && task
+                  ? { sessionId: created.id, questionId: task.id }
+                  : undefined,
               refs: direct.refs,
               times: direct.times,
               outline: direct.outline,
@@ -631,7 +717,6 @@ export function Assistant() {
       }
       return;
     }
-    const contextState = useHistory ? a.state : { ...a.state, chat: [] };
     const steps: AgentStep[] = [];
     const recallAt = performance.now();
     const {
@@ -639,8 +724,10 @@ export function Assistant() {
       hits,
       result: reused,
       attempted,
+      quizHelp,
     } = await prepareTurn(a.all, contextState, question, x, {
-      allowReuse: !!cloud && !copy,
+      allowReuse: !!cloud && (!copy || replying),
+      replying,
       recall: async (words) => (await semantic(a.id, words)).hits,
       cues:
         cueCache.current && cueCache.current.answer === last
@@ -660,7 +747,11 @@ export function Assistant() {
     });
     steps.push({
       tool: reused ? "reuse_evidence" : "dual_recall",
-      label: reused ? "沿用上轮资料" : "双路召回与重排",
+      label: quizHelp
+        ? "查看本题与出处"
+        : reused
+          ? "沿用上轮资料"
+          : "双路召回与重排",
       detail:
         (attempted ? "尝试消解指代 · " : "") +
         (reused
@@ -723,7 +814,7 @@ export function Assistant() {
     const signalAt = performance.now();
     let discoveredSignals: ReturnType<typeof extractExamSignals> = [];
     let signalMode = "local";
-    if (isExamSignalQuery(question)) {
+    if (!quizHelp && isExamSignalQuery(question)) {
       const signalRefs = [...refs];
       for (const probe of examSignalProbes(question).slice(1)) {
         const extra = await semantic(a.id, probe);
@@ -759,7 +850,7 @@ export function Assistant() {
     }
     const mergedSignals = mergeExamSignals(contextState, discoveredSignals);
     let signalState = mergedSignals.state;
-    if (isExamSignalQuery(question))
+    if (!quizHelp && isExamSignalQuery(question))
       steps.push({
         tool: "extract_exam_signals",
         label: "整理课堂考情线索",
@@ -804,13 +895,19 @@ export function Assistant() {
       refs,
       follow,
       query.prior,
+      question,
     );
     if (follow)
       for (const [key, t] of Object.entries(last?.times || {}))
         if (refKeys.has(key) && times[key] == null) times[key] = t;
     if (copy) {
       try {
-        await navigator.clipboard.writeText(modelPrompt);
+        const exchange = replying
+          ? messages.map((m) => (m.user ? "学生 " : "助手 ") + m.text)
+          : [];
+        await navigator.clipboard.writeText(
+          [...exchange, modelPrompt].join("\n\n"),
+        );
         tell("问题和资料已复制");
       } catch {
         tell("无法访问剪贴板");
@@ -858,6 +955,7 @@ export function Assistant() {
     }
     if (
       !fallback &&
+      !quizHelp &&
       /没有|未给|未提|未提供|找不到|看不到|缺少|没有给|没给|无该页|请上传|请提供|重传/.test(
         answer,
       )
@@ -882,6 +980,7 @@ export function Assistant() {
     if (!fallback) answer = sourceChecks(answer, refs, times);
     if (
       !fallback &&
+      !quizHelp &&
       isExamSignalQuery(question) &&
       discoveredSignals.length === 0
     ) {
@@ -915,10 +1014,15 @@ export function Assistant() {
       detail: fallback ? "未调用模型" : `核对 ${refs.length} 处引用`,
       ms: Math.max(0, Math.round(performance.now() - answerAt)),
     });
-    const agent: AgentRun = { intent, label: labels[intent], steps };
+    const agent: AgentRun = {
+      intent,
+      label: quizHelp ? "本题答疑" : labels[intent],
+      steps,
+    };
     const response: Message = {
       text: answer,
       follow,
+      replyTo: replying && follow ? targetIndex : undefined,
       times,
       refs: refs.map((r) => r.key),
       local: fallback,
@@ -948,22 +1052,30 @@ export function Assistant() {
     }));
     wait("");
   }
-  const prompts = x
-    ? [
-        "讲解本页，先说考试怎么用。",
-        ...(x.d.ext === "lesson" ? ["找回这节课的完整回放"] : []),
-        ...(a.space?.studio || a.docs.some((d) => d.recording || d.room)
-          ? ["找出老师讲这部分的原声和例子。"]
-          : []),
-        "用本页出一道题，先不给答案。",
-      ]
-    : [
-        "搭建这门课的学习框架。",
-        "回放里老师提过哪些考试重点？",
-        "根据考情线索生成5道模拟题。",
-        "根据我的错题安排今天的复习。",
-        "分析往年题，找出反复出现的题型。",
-      ];
+  const prompts = focus
+    ? focus.revealed
+      ? [
+          explainCard,
+          "换一个具体例子说明这道题。",
+          "这道题最容易和什么概念混淆？",
+        ]
+      : [hintCard, "我应该先看题目里的哪些条件？"]
+    : x
+      ? [
+          "讲解本页，先说考试怎么用。",
+          ...(x.d.ext === "lesson" ? ["找回这节课的完整回放"] : []),
+          ...(a.space?.studio || a.docs.some((d) => d.recording || d.room)
+            ? ["找出老师讲这部分的原声和例子。"]
+            : []),
+          "用本页出一道题，先不给答案。",
+        ]
+      : [
+          "搭建这门课的学习框架。",
+          "回放里老师提过哪些考试重点？",
+          "根据考情线索生成5道模拟题。",
+          "根据我的错题安排今天的复习。",
+          "分析往年题，找出反复出现的题型。",
+        ];
   const settings = () => {
     a.closeAssistant();
     a.go(7);
@@ -992,11 +1104,13 @@ export function Assistant() {
       <div className="row between drawerContext">
         <small>
           {a.space?.name}{" "}
-          {x?.stamp
-            ? "· " + x.d.name + " " + x.stamp.slice(0, 8)
-            : x
-              ? "· 第 " + (x.i + 1) + " 页"
-              : "· 全部资料"}
+          {focus
+            ? "· 闪卡 " + (focus.index + 1)
+            : x?.stamp
+              ? "· " + x.d.name + " " + x.stamp.slice(0, 8)
+              : x
+                ? "· 第 " + (x.i + 1) + " 页"
+                : "· 全部资料"}
         </small>
         {a.config.model ? (
           <select
@@ -1020,21 +1134,57 @@ export function Assistant() {
           </button>
         )}
       </div>
+      {focus && (
+        <div className="drawerCard" aria-live="polite">
+          <strong title={focus.card.question}>
+            <MathText text={focus.card.question} />
+          </strong>
+          <small>
+            {focus.links.sources.slice(0, 1).map((r) => (
+              <button
+                key={r.key}
+                onClick={() => {
+                  a.jump(r);
+                  if (matchMedia("(max-width: 999px)").matches)
+                    a.closeAssistant();
+                }}
+              >
+                {r.d.name} · {r.stamp || "第 " + (r.i + 1) + " 页"}
+              </button>
+            ))}
+          </small>
+        </div>
+      )}
       <div className="messages" ref={scroll} role="log" aria-live="polite">
         {!history.length && !busy && (
-          <div className="welcome">
-            <h2>{x ? "这一页，哪里卡住了？" : "今天想先复习什么？"}</h2>
-            <p>点回答中的编号，回到资料原页。</p>
+          <div className={focus ? "welcome cardWelcome" : "welcome"}>
+            <h2>
+              {focus
+                ? focus.revealed
+                  ? "这道题，哪里没想通？"
+                  : "需要一点提示吗？"
+                : x
+                  ? "这一页，哪里卡住了？"
+                  : "今天想先复习什么？"}
+            </h2>
+            <p>
+              {focus
+                ? focus.revealed
+                  ? "追问会带上本题和出处。切换闪卡后，对话会跟着切换。"
+                  : "翻面前只给思路，查看答案后可以详细讲解。"
+                : "点回答中的编号，回到资料原页。"}
+            </p>
             {[
               ...prompts,
-              ...(supportedCourse(a.id)
+              ...(!focus && supportedCourse(a.id)
                 ? ["同步本学期字幕", "查看回放进度"]
                 : []),
             ].map((t) => (
               <button
                 key={t}
                 onClick={() => {
-                  set(t);
+                  if (focus) void cardChat.send(false, t);
+                  else set(t);
                   input.current?.focus();
                 }}
               >
@@ -1046,7 +1196,23 @@ export function Assistant() {
         )}
         {history.map((m, i) => (
           <div className={m.user ? "bubble user" : "bubble"} key={i}>
-            {m.user ? m.text : <Response m={m} />}
+            {m.user ? (
+              m.text
+            ) : (
+              <Response
+                m={m}
+                onReply={
+                  !focus && cloud && !busy && !m.local && history[i - 1]?.user
+                    ? () => {
+                        setResetAt(undefined);
+                        setTarget(m);
+                        tell("");
+                        input.current?.focus();
+                      }
+                    : undefined
+                }
+              />
+            )}
           </div>
         ))}
         {busy && (
@@ -1057,7 +1223,7 @@ export function Assistant() {
         )}
       </div>
       <div className="composer">
-        {cloud && (
+        {cloud && !focus && (
           <label className="searchHint">
             <input
               type="checkbox"
@@ -1068,7 +1234,7 @@ export function Assistant() {
             按需补查资料 · 最多额外调用 1 次
           </label>
         )}
-        {a.docs.length > 0 && cloud && (
+        {a.docs.length > 0 && cloud && !focus && (
           <button
             className="more planLink"
             onClick={() => a.setModal("generate")}
@@ -1094,12 +1260,17 @@ export function Assistant() {
           <div className="row between">
             <label
               className="memoryToggle"
-              title="追问时最多参考本课程最近三轮连续对话和出处"
+              title={
+                focus
+                  ? "最多参考这张闪卡最近三轮对话"
+                  : "追问时最多参考本课程最近三轮连续对话和出处"
+              }
             >
               <input
                 type="checkbox"
                 checked={remember}
                 onChange={(e) => {
+                  setTarget(undefined);
                   rememberChange(e.target.checked);
                   localStorage.setItem(
                     "context-" + a.id,
@@ -1111,43 +1282,71 @@ export function Assistant() {
             </label>
             <button
               className="more"
+              disabled={!!focus && !!busy}
               onClick={() => {
-                set(prompts[0]);
+                if (focus) void cardChat.send(false, prompts[0]);
+                else set(prompts[0]);
                 input.current?.focus();
               }}
             >
-              {x ? "讲解本页" : "梳理重点"}
+              {focus
+                ? focus.revealed
+                  ? "详细讲解"
+                  : "给点提示"
+                : x
+                  ? "讲解本页"
+                  : "梳理重点"}
             </button>
             <button
               disabled={!!busy}
               className="more"
               onClick={() => {
+                if (focus) return cardChat.clear();
                 if (confirm("清空当前工作区的对话？"))
                   a.update((s) => ({ ...s, chat: [] }));
               }}
             >
-              清空对话
+              {focus ? "清空本题" : "清空对话"}
             </button>
           </div>
         )}
-        {topic && (
+        {replying ? (
           <div className="row between threadHint">
-            <span title={topic.root}>
-              上文 ·{" "}
-              {topic.anchor.stamp || "第 " + (topic.anchor.i + 1) + " 页"} ·{" "}
-              {topic.anchor.title}
+            <span title={last?.text}>
+              仅追问这条 · {last?.text.slice(0, 100)}
             </span>
             <button
               className="more"
               disabled={!!busy}
               onClick={() => {
-                setResetAt(last);
+                setTarget(undefined);
+                tell("");
                 input.current?.focus();
               }}
             >
-              新话题
+              取消
             </button>
           </div>
+        ) : (
+          topic && (
+            <div className="row between threadHint">
+              <span title={topic.root}>
+                上文 ·{" "}
+                {topic.anchor.stamp || "第 " + (topic.anchor.i + 1) + " 页"} ·{" "}
+                {topic.anchor.title}
+              </span>
+              <button
+                className="more"
+                disabled={!!busy}
+                onClick={() => {
+                  setResetAt(last);
+                  input.current?.focus();
+                }}
+              >
+                新话题
+              </button>
+            </div>
+          )
         )}
         {remember && last && resetAt === last && (
           <div className="row between threadHint">
@@ -1161,13 +1360,44 @@ export function Assistant() {
             </button>
           </div>
         )}
+        {quiz && (
+          <div className="row between threadHint">
+            <details
+              key={quiz.questions[quiz.index].id}
+              className="pendingQuiz"
+            >
+              <summary>回车提问 · 查看第 {quiz.index + 1} 题</summary>
+              <MathText text={quiz.questions[quiz.index].question} />
+              {quiz.questions[quiz.index].options?.map((text, i) => (
+                <div key={i}>
+                  <MathText text={text} />
+                </div>
+              ))}
+            </details>
+            <button
+              className="more"
+              disabled={!q.trim() || !!busy}
+              onClick={() => sendGeneral(false, "submit")}
+            >
+              提交第 {quiz.index + 1} 题
+            </button>
+          </div>
+        )}
         <textarea
           ref={input}
           value={q}
           maxLength={4000}
           onChange={(e) => set(e.target.value)}
           placeholder={
-            x ? "结合本页和考纲提问…" : "输入问题，Shift + Enter 换行"
+            focus
+              ? "追问这张闪卡…"
+              : replying
+                ? "本次会带上选中的问答和出处…"
+                : cloud && !remember && last?.refs?.length && !last.local
+                  ? "上文记忆已关闭，可点回答下方的「追问这条」"
+                  : x
+                    ? "结合本页和考纲提问…"
+                    : "输入问题，Shift + Enter 换行"
           }
           onKeyDown={(e) => {
             if (
@@ -1199,9 +1429,13 @@ export function Assistant() {
           </button>
         </div>
         <small>
-          {cloud
-            ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。记住上文时会带上主题与最近三轮对话，模糊追问可能多调用一次模型。"
-            : "仅在本机匹配资料，不调用模型。"}
+          {focus
+            ? cloud
+              ? "会向模型发送本题、参考答案和关联摘录。记住上文仅限本题最近三轮。"
+              : "仅查看本题的本地资料。使用模型可生成详解并追问。"
+            : cloud
+              ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。记住上文时会带上主题与最近三轮对话，模糊追问可能多调用一次模型。"
+              : "仅在本机匹配资料，不调用模型。"}
         </small>
       </div>
     </section>

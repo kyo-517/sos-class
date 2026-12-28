@@ -210,6 +210,7 @@ export type AgentState = {
   examSignals?: ExamSignalStore;
   quiz?: QuizSession;
   practiceSets?: Record<string, import("./questionSet.ts").Supplement[]>;
+  flashSets?: import("./flashGenerator.ts").FlashSet[];
   nodeQuizzes?: Record<string, QuizSession>;
   quizMistakes?: import("../notebook.ts").QuizMistake[];
   formulaRepairs?: {

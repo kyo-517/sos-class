@@ -180,12 +180,6 @@ export function QuizSetup({
       ) || (initial?.mode === "materials" ? docs.map(wholeDoc) : []),
   );
   const [count, setCount] = useState(String(initial?.count || 5));
-  const [query, setQuery] = useState("");
-  const filtered = docs.filter((d) =>
-    (d.course + " " + d.name)
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
   const scoped = mode === "materials";
   const valid = Number.isInteger(+count) && +count > 0 && +count <= 20;
   const preview = useMemo(
@@ -308,53 +302,7 @@ export function QuizSetup({
             ))}
           </div>
           {scoped ? (
-            <>
-              <div className="scopeSearch">
-                <Search size={16} />
-                <input
-                  type="search"
-                  placeholder="搜索课件或教材"
-                  aria-label="搜索课件或教材"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <button
-                  disabled={!filtered.length}
-                  onClick={() =>
-                    setRanges([
-                      ...ranges.filter(
-                        (r) => !filtered.some((d) => d.id === r.docId),
-                      ),
-                      ...filtered.map(wholeDoc),
-                    ])
-                  }
-                >
-                  全选{query ? "结果" : ""}
-                </button>
-              </div>
-              <div className="scopeFiles">
-                {filtered.map((d) => (
-                  <RangeRow
-                    key={d.id}
-                    doc={d}
-                    ranges={ranges.filter((r) => r.docId === d.id)}
-                    change={(rows) =>
-                      setRanges([
-                        ...ranges.filter((r) => r.docId !== d.id),
-                        ...rows,
-                      ])
-                    }
-                  />
-                ))}
-                {!filtered.length && (
-                  <p>
-                    {docs.length
-                      ? "没有找到匹配的课件。"
-                      : "暂无可选课件或教材，请先导入资料。"}
-                  </p>
-                )}
-              </div>
-            </>
+            <RangePicker docs={docs} ranges={ranges} setRanges={setRanges} />
           ) : (
             <div className="scopeIntro">
               <FileText size={32} />
@@ -378,71 +326,9 @@ export function QuizSetup({
             )}
           </div>
           {scoped && (
-            <div className="scopeSummary">
-              {ranges.map((r, i) => (
-                <button
-                  key={i}
-                  onClick={() => setRanges(ranges.filter((x) => x !== r))}
-                  aria-label={"移除 " + r.label}
-                >
-                  <span>
-                    {r.label}
-                    {r.from !== 0 ||
-                    r.to !==
-                      (docs.find((d) => d.id === r.docId)?.pages.length || 0) -
-                        1 ? (
-                      <small>
-                        {docs.find((d) => d.id === r.docId)?.name} · 第{" "}
-                        {r.from + 1}–{r.to + 1} 页
-                      </small>
-                    ) : null}
-                  </span>
-                  <X size={14} />
-                </button>
-              ))}
-              {!ranges.length && (
-                <p>可多选整份课件，也可展开后选择章节或页码。</p>
-              )}
-            </div>
+            <RangeSummary docs={docs} ranges={ranges} setRanges={setRanges} />
           )}
-          <div className="scopeCount">
-            <h3>题目数量</h3>
-            <div>
-              <button
-                aria-label="减少题量"
-                disabled={+count <= 1}
-                onClick={() => setCount(String(+count - 1))}
-              >
-                <Minus size={16} />
-              </button>
-              <input
-                type="number"
-                aria-label="题目数量"
-                value={count}
-                min={1}
-                max={20}
-                onChange={(e) => setCount(e.target.value)}
-              />
-              <button
-                aria-label="增加题量"
-                disabled={+count >= 20}
-                onClick={() => setCount(String(+count + 1))}
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-          </div>
-          <div className="scopePreset">
-            {[3, 5, 10, 15].map((n) => (
-              <button
-                key={n}
-                aria-pressed={+count === n}
-                onClick={() => setCount(String(n))}
-              >
-                {n} 题
-              </button>
-            ))}
-          </div>
+          <CountPicker count={count} setCount={setCount} />
           {scoped && a.config.model && (
             <div className="quizGenerate">
               <label>
@@ -501,5 +387,144 @@ export function QuizSetup({
         </div>
       </div>
     </section>
+  );
+}
+
+type SelectionProps = {
+  docs: Doc[];
+  ranges: QuizRange[];
+  setRanges: (ranges: QuizRange[]) => void;
+};
+export function RangePicker({ docs, ranges, setRanges }: SelectionProps) {
+  const [query, setQuery] = useState("");
+  const filtered = docs.filter((d) =>
+    (d.course + " " + d.name)
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <>
+      <div className="scopeSearch">
+        <Search size={16} />
+        <input
+          type="search"
+          placeholder="搜索课件或教材"
+          aria-label="搜索课件或教材"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button
+          disabled={!filtered.length}
+          onClick={() =>
+            setRanges([
+              ...ranges.filter((r) => !filtered.some((d) => d.id === r.docId)),
+              ...filtered.map(wholeDoc),
+            ])
+          }
+        >
+          全选{query ? "结果" : ""}
+        </button>
+      </div>
+      <div className="scopeFiles">
+        {filtered.map((d) => (
+          <RangeRow
+            key={d.id}
+            doc={d}
+            ranges={ranges.filter((r) => r.docId === d.id)}
+            change={(rows) =>
+              setRanges([...ranges.filter((r) => r.docId !== d.id), ...rows])
+            }
+          />
+        ))}
+        {!filtered.length && (
+          <p>
+            {docs.length
+              ? "没有找到匹配的课件。"
+              : "暂无可选课件或教材，请先导入资料。"}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+export function RangeSummary({ docs, ranges, setRanges }: SelectionProps) {
+  return (
+    <div className="scopeSummary">
+      {ranges.map((r, i) => (
+        <button
+          key={i}
+          onClick={() => setRanges(ranges.filter((x) => x !== r))}
+          aria-label={"移除 " + r.label}
+        >
+          <span>
+            {r.label}
+            {r.from !== 0 ||
+            r.to !==
+              (docs.find((d) => d.id === r.docId)?.pages.length || 0) - 1 ? (
+              <small>
+                {docs.find((d) => d.id === r.docId)?.name} · 第 {r.from + 1}–
+                {r.to + 1} 页
+              </small>
+            ) : null}
+          </span>
+          <X size={14} />
+        </button>
+      ))}
+      {!ranges.length && <p>可多选整份课件，也可展开后选择章节或页码。</p>}
+    </div>
+  );
+}
+export function CountPicker({
+  count,
+  setCount,
+  unit = "题",
+  label = "题目数量",
+}: {
+  count: string;
+  setCount: (count: string) => void;
+  unit?: string;
+  label?: string;
+}) {
+  return (
+    <>
+      <div className="scopeCount">
+        <h3>{label}</h3>
+        <div>
+          <button
+            aria-label="减少题量"
+            disabled={+count <= 1}
+            onClick={() => setCount(String(+count - 1))}
+          >
+            <Minus size={16} />
+          </button>
+          <input
+            type="number"
+            aria-label={label}
+            value={count}
+            min={1}
+            max={20}
+            onChange={(e) => setCount(e.target.value)}
+          />
+          <button
+            aria-label="增加题量"
+            disabled={+count >= 20}
+            onClick={() => setCount(String(+count + 1))}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      </div>
+      <div className="scopePreset">
+        {[3, 5, 10, 15].map((n) => (
+          <button
+            key={n}
+            aria-pressed={+count === n}
+            onClick={() => setCount(String(n))}
+          >
+            {n} {unit}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

@@ -5,6 +5,7 @@ import { replaySource, semesterRange } from "../src/replay.ts";
 import { replayExport } from "./replay-export.js";
 import { replayFrames, replayPages } from "./replay-doc.js";
 import { courseSpace } from "./course.js";
+import { workspaceSave } from "./flash-state.js";
 import { semester, paired, offer } from "./semester.js";
 import {
   watchInboxes,
@@ -591,8 +592,14 @@ http
         return json({ name: base });
       }
       if (route === "/api/state") {
-        if (post) save(db(s), body);
-        return json(post ? {} : read(db(s), {}));
+        if (!post) return json(read(db(s), {}));
+        const next = workspaceSave(body, read(db(s), {}));
+        if (!next) {
+          res.statusCode = 409;
+          return json({ error: "其他窗口已更新这门课。本页更改尚未保存，请先复制需要保留的内容，再刷新页面。" });
+        }
+        save(db(s), next);
+        return json({ _revision: next._revision });
       }
       if (route === "/api/upload" && post) {
         const name = path.basename(query.get("name") || "");
@@ -619,7 +626,7 @@ http
         const cancel = () => controller.abort();
         res.once("close", cancel);
         try {
-          return json(await tutor(body.prompt, body.history, assistant, limit, controller.signal));
+          return json(await tutor(body.prompt, body.history, assistant, limit, controller.signal, body.purpose));
         } finally {
           res.off("close", cancel);
         }

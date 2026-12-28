@@ -195,3 +195,120 @@ test("a single symbol can refer back to the preceding formula", async () => {
   assert.ok(result);
   assert.equal(calls.length + searches.length, 0);
 });
+
+const scores = {
+  ...state,
+  chat: [
+    { user: true, text: "argmax 是什么意思？" },
+    {
+      text: "分数 $S_Y\\approx0.012$、$S_{N}\\approx0.036$。比较两者，取 $\\arg\\max$ 对应的类别 [2]。",
+      refs: ["ml:0", "ml:1"],
+    },
+  ],
+};
+test("student shorthand resolves names from the answer without an extra search or model call", async () => {
+  for (const q of [
+    "sy与sn分别是什么",
+    "S_Y、S_{N} 分别代表什么？",
+    "Ｓｙ与 Sn 分别指什么",
+    "sy和sn是怎么算出来的",
+    "这两个分数怎么来的",
+    "这俩加起来为什么不等于1",
+    "sy为什么比sn小",
+    "sn是概率吗",
+    "0.036是怎么来的",
+    "S_N 呢？",
+  ]) {
+    const { result, searches, calls } = await run(q, scores);
+    assert.equal(calls.length + searches.length, 0, q);
+    assert.ok(result?.follow, q);
+    assert.deepEqual(
+      result.refs.map((x) => x.key),
+      ["ml:1"],
+    );
+    const history = priorMessages(
+      scores,
+      all,
+      result.refs,
+      result.follow,
+      result.prior,
+      q,
+    );
+    assert.equal(history.length, 2);
+    assert.match(history[1].text, /S_Y.*S_\{N\}.*\[1\]/);
+  }
+});
+test("recognition respects identifier boundaries, explicit new questions and new comparison targets", async () => {
+  const unrelated = {
+    ...scores,
+    chat: [
+      scores.chat[0],
+      { ...scores.chat[1], text: "synthesis 和 snapshot [2]" },
+    ],
+  };
+  for (const [q, s] of [
+    ["sy与sn分别是什么", unrelated],
+    ["ROC又是什么", scores],
+    ["换个话题，SY是什么意思", scores],
+    ["讲解本页", scores],
+  ]) {
+    const { query, searches } = await run(q, s);
+    assert.equal(searches.length, 1, q);
+    assert.equal(query.follow, false, q);
+    assert.equal(query.prior, "");
+  }
+  for (const q of [
+    "sy和Softmax有什么区别",
+    "S_N和决策树有什么区别",
+    "sy在哪页讲过？",
+  ]) {
+    const { query, searches } = await run(q, scores);
+    assert.equal(searches.length, 1, q);
+    assert.ok(query.prior, q);
+  }
+});
+test("a manually selected answer and its follow-ups skip intervening conversations", async () => {
+  const manual = await run("给我拆开算一遍", scores, "", { replying: true });
+  assert.ok(manual.result?.follow);
+  const branch = {
+    ...scores,
+    chat: [
+      ...scores.chat,
+      { user: true, text: "换个话题" },
+      { text: "不相关的 Softmax [1]", refs: ["ml:1"] },
+      { user: true, text: "给我拆开算一遍" },
+      { text: "沿用前面的公式 [1]", refs: ["ml:1"], follow: true, replyTo: 1 },
+    ],
+  };
+  const { result } = await run("sy与sn分别是什么", branch);
+  assert.ok(result?.follow);
+  const messages = priorMessages(branch, all, result.refs, true, result.prior);
+  assert.equal(messages.length, 4);
+  assert.doesNotMatch(JSON.stringify(messages), /Softmax/);
+  assert.equal(thread(all, branch).root, scores.chat[0].text);
+  branch.chat.at(-1).replyTo = 5;
+  assert.equal(thread(all, branch).depth, 1);
+  const hidden = { ...scores, exam: { roles: { ml: "仅阅读" } } };
+  const blocked = await run("sy与sn分别是什么", hidden, "", { replying: true });
+  assert.equal(blocked.result, undefined);
+  assert.equal(blocked.query.prior, "");
+});
+test("a late formula stays in the history excerpt with its remapped citation", async () => {
+  const long = {
+    ...scores,
+    chat: [
+      scores.chat[0],
+      {
+        ...scores.chat[1],
+        text:
+          "较长的解答。".repeat(240) + "最后比较 $W_{ij}$ 和 $\\theta$ [2]。",
+      },
+    ],
+  };
+  const q = "wij和θ又是什么";
+  const { result } = await run(q, long);
+  assert.ok(result?.follow);
+  const messages = priorMessages(long, all, result.refs, true, result.prior, q);
+  assert.ok(messages[1].text.length <= 950);
+  assert.match(messages[1].text, /W_\{ij\}.*\\theta.*\[1\]/);
+});
