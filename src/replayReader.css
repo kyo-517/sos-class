@@ -5,13 +5,10 @@
   border: 1px solid #dce4f4;
   background: white;
 }
-.replayReader audio,
 .replayReader video {
   display: block;
   width: 100%;
-  margin: 0 auto 8px;
-}
-.replayReader video {
+  margin: 0 auto;
   max-height: 52dvh;
   background: #111827;
   border-radius: 9px;
@@ -138,8 +135,37 @@
 main:has(.replayCaptions) {
   container: replay / inline-size;
 }
-.reader:has(> .replayCaptions) .replayReader audio {
-  height: 36px;
+.replayReader audio {
+  display: none;
+}
+.readerMedia {
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.readerMedia.full {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  background: #090e19;
+  color: white;
+  padding: 0 clamp(10px, 2vw, 32px) max(10px, env(safe-area-inset-bottom));
+}
+.readerMedia.full .playScreen {
+  flex: 1;
+}
+.readerMedia.full video {
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  background: transparent;
+}
+.sheetViewport[data-playable] :is(img.original, canvas) {
+  cursor: pointer;
 }
 .replayCaptions {
   display: grid;

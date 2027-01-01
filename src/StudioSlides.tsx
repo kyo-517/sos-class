@@ -7,14 +7,12 @@ import {
   CornerDownLeft,
   GripHorizontal,
   Maximize2,
-  Minimize2,
-  Pause,
   PictureInPicture2,
   Play,
-  RotateCcw,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { usePlayback } from "./Playback";
 import { useStudy } from "./main";
 import { Pdf } from "./PdfPage";
 import { MathText } from "./MathFormula";
@@ -29,18 +27,16 @@ import {
 import type { Lesson } from "./Studio";
 import "./studioSlides.css";
 
-type Mode = "inline" | "full" | "mini";
 type Props = {
   lesson: Lesson;
   time: number;
   active: boolean;
-  playing: boolean;
+  media: React.RefObject<HTMLAudioElement | null>;
   caption?: string;
   browse: SlideBrowse;
   setBrowse: (b: SlideBrowse) => void;
   play: (time: number) => void;
   scrub: (time: number) => void;
-  toggle: () => void;
   open: () => void;
   preview: (url: string, page?: number) => React.ReactNode;
   cachedPage: (page: number) => React.ReactNode;
@@ -51,13 +47,12 @@ export function StudioSlides({
   lesson,
   time,
   active,
-  playing,
+  media,
   caption,
   browse,
   setBrowse,
   play,
   scrub,
-  toggle,
   open,
   preview,
   cachedPage,
@@ -94,7 +89,7 @@ export function StudioSlides({
     ? "/api/frame?space=" + a.id + "&id=" + encodeURIComponent(frame.id)
     : "";
   const [broken, fail] = useState("");
-  const [mode, change] = useState<Mode>("inline");
+  const [mini, setMini] = useState(false);
   const [scale, zoom] = useState(100);
   const [box, position] = useState(() =>
     fit({
@@ -110,13 +105,28 @@ export function StudioSlides({
     box: Screen;
     resize: boolean;
   } | null>(null);
-  const root = useRef<HTMLDivElement>(null),
-    viewport = useRef<HTMLDivElement>(null);
-  const full = mode === "full",
-    mini = mode === "mini";
+  const viewport = useRef<HTMLDivElement>(null);
   const actualPdf = original || (broken === frameUrl && !!source);
   const [pop, setPop] = useState<Window | null>(null);
   const pip = useRef<Window | null>(null);
+  const player = usePlayback({
+    media,
+    source: lesson.n,
+    enabled: active || mini,
+    screen: !!total && active && !mini,
+    zoomed: scale > 100,
+    pop,
+    duration: lesson.total,
+    seek: scrub,
+    turn: total ? (delta) => move(index + delta) : undefined,
+    closeMini: mini ? restore : undefined,
+  });
+  const { root, full } = player;
+  const mode = full ? "full" : mini ? "mini" : "inline";
+  function restore() {
+    pip.current?.close();
+    setMini(false);
+  }
   const canFloat = !!(window as Window & { documentPictureInPicture?: unknown })
     .documentPictureInPicture;
   useEffect(
@@ -127,20 +137,15 @@ export function StudioSlides({
   );
   useEffect(() => {
     const onResize = () => position((prev) => fit(prev));
-    const onFull = () => {
-      if (!document.fullscreenElement)
-        change((prev) => (prev === "full" ? "inline" : prev));
-    };
     window.addEventListener("resize", onResize);
-    document.addEventListener("fullscreenchange", onFull);
     return () => {
       window.removeEventListener("resize", onResize);
-      document.removeEventListener("fullscreenchange", onFull);
     };
   }, []);
   useLayoutEffect(() => {
     viewport.current?.scrollTo(0, 0);
   }, [index, original, lesson, mode]);
+  useLayoutEffect(() => zoom(100), [mode]);
   async function detach() {
     if (!canFloat || pip.current) return;
     try {
@@ -175,7 +180,7 @@ export function StudioSlides({
         () => {
           pip.current = null;
           setPop(null);
-          change("inline");
+          setMini(false);
         },
         { once: true },
       );
@@ -183,18 +188,6 @@ export function StudioSlides({
     } catch {
       /* The draggable in-page player remains available. */
     }
-  }
-  function setMode(next: Mode) {
-    if (
-      document.fullscreenElement === root.current &&
-      document.fullscreenElement
-    )
-      void document.exitFullscreen().catch(() => {});
-    if (next === "full" && root.current?.requestFullscreen)
-      void root.current.requestFullscreen().catch(() => {});
-    if (next !== "mini") pip.current?.close();
-    change(next);
-    zoom(100);
   }
   function move(to: number) {
     if (to < 0 || to >= total) return;
@@ -242,34 +235,13 @@ export function StudioSlides({
       ),
     );
   }
-  useEffect(() => {
-    if (!active && mode === "inline") return;
-    const host = pop || window;
-    function handle(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      if (
-        a.modal ||
-        a.drawer ||
-        e.defaultPrevented ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.isComposing ||
-        el.closest?.(
-          "input,select,textarea,audio,video,[contenteditable],dialog,[role=separator]",
-        )
-      )
-        return;
-      if (e.key === "Escape" && mode !== "inline") setMode("inline");
-      else if (e.key === "ArrowLeft" || e.key === "ArrowRight")
-        move(index + (e.key === "ArrowLeft" ? -1 : 1));
-      else return;
-      e.preventDefault();
-    }
-    host.addEventListener("keydown", handle);
-    return () => host.removeEventListener("keydown", handle);
-  });
-  if (!total) return <p>本讲暂无可显示的课件或截图，可在字幕中定位原声。</p>;
+  if (!total)
+    return (
+      <>
+        <p>本讲暂无可显示的课件或截图，可在字幕中定位原声。</p>
+        {active && player.bar}
+      </>
+    );
   if (!active && mode === "inline") {
     const current = displayedSlide(timeline, time, { source: "frames" });
     return (
@@ -293,6 +265,12 @@ export function StudioSlides({
       ref={root}
       className={"slideStage " + mode + (pop ? " detached" : "")}
       style={mini && !pop ? box : undefined}
+      onClick={(e) => {
+        if (e.detail)
+          (e.target as Element)
+            .closest<HTMLButtonElement>(".slideBar button,.slideNav button")
+            ?.blur();
+      }}
     >
       <div
         className="slideBar"
@@ -368,57 +346,48 @@ export function StudioSlides({
               title={mini ? "还原小窗" : "小窗播放"}
               onClick={() => {
                 if (mini && !active) open();
-                setMode(mini ? "inline" : "mini");
+                if (mini) restore();
+                else setMini(true);
               }}
             >
               <PictureInPicture2 size={16} />
               {mini ? "还原" : "小窗"}
             </button>
           )}
-          {!mini && (
-            <button
-              title={full ? "退出全屏" : "全屏播放"}
-              onClick={() => setMode(full ? "inline" : "full")}
-            >
-              {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              {full ? "退出全屏" : "全屏"}
-            </button>
-          )}
         </div>
       </div>
-      <div
-        ref={viewport}
-        className="slideViewport"
-        onDoubleClick={() => {
-          if (!mini) setMode(full ? "inline" : "full");
-        }}
-      >
-        <div
-          className="slideSurface"
-          style={{ width: scale + "%", height: scale + "%" }}
-        >
-          {actualPdf && source ? (
-            source.d.ext === "pdf" ? (
-              <Pdf key={source.d.id} x={source} />
+      <div className="playScreen">
+        <div ref={viewport} className="slideViewport" {...player.surface}>
+          <div
+            className="slideSurface"
+            style={{ width: scale + "%", height: scale + "%" }}
+          >
+            {actualPdf && source ? (
+              source.d.ext === "pdf" ? (
+                <Pdf key={source.d.id} x={source} />
+              ) : (
+                <article className="slideText">
+                  <MathText text={source.text} />
+                </article>
+              )
+            ) : !frameUrl || frameUrl === broken ? (
+              <p>这张画面暂时不可用，可翻到相邻画面。</p>
             ) : (
-              <article className="slideText">
-                <MathText text={source.text} />
-              </article>
-            )
-          ) : !frameUrl || frameUrl === broken ? (
-            <p>这张画面暂时不可用，可翻到相邻画面。</p>
-          ) : (
-            <img
-              key={frameUrl}
-              src={frameUrl}
-              alt={"第 " + (index + 1) + " 张课堂画面"}
-              onError={() => fail(frameUrl)}
-              draggable={false}
-            />
-          )}
+              <img
+                key={frameUrl}
+                src={frameUrl}
+                alt={"第 " + (index + 1) + " 张课堂画面"}
+                onError={() => fail(frameUrl)}
+                draggable={false}
+              />
+            )}
+          </div>
         </div>
+        {player.indicator}
       </div>
       {mode === "inline" && <div className="inlineCaption">{caption}</div>}
+      {full && <div className="slideSubtitle">{caption}</div>}
+      {!full && player.bar}
       <div className="slideNav">
         <div className="slideTurn">
           <button
@@ -500,34 +469,7 @@ export function StudioSlides({
           </button>
         )}
       </div>
-      {mode !== "inline" && (
-        <>
-          {full && <div className="slideSubtitle">{caption}</div>}
-          <div className="slideTransport">
-            <button title={playing ? "暂停录音" : "播放录音"} onClick={toggle}>
-              {playing ? <Pause size={17} /> : <Play size={17} />}
-            </button>
-            <button
-              title="后退 10 秒"
-              onClick={() => scrub(Math.max(0, time - 10000))}
-            >
-              <RotateCcw size={14} />
-              10
-            </button>
-            <time>{clock(time)}</time>
-            <input
-              aria-label="录音进度"
-              type="range"
-              min={0}
-              max={lesson.total}
-              step={100}
-              value={time}
-              onChange={(e) => scrub(+e.target.value)}
-            />
-            {!mini && <time>{clock(lesson.total)}</time>}
-          </div>
-        </>
-      )}
+      {full && player.bar}
       {mini && !pop && (
         <button
           title="拖动调整小窗大小"
@@ -544,7 +486,7 @@ export function StudioSlides({
       {mini && active && (
         <div className="slidePlaceholder">
           已切换到小窗播放
-          <button onClick={() => setMode("inline")}>还原画面</button>
+          <button onClick={restore}>还原画面</button>
         </div>
       )}
       {mini

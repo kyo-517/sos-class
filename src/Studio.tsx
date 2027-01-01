@@ -16,6 +16,7 @@ import { api, review, wrong, type Item, type StudioProgress } from "./core";
 import { readTime, replayLink, stamp } from "./replay";
 import { useStudy } from "./main";
 import "./studio.css";
+import { speeds } from "./playbackKeys";
 import { StudioSlides } from "./StudioSlides";
 import { StudioTranscript } from "./StudioTranscript";
 import type { SlideBrowse } from "./slideTimeline";
@@ -550,7 +551,7 @@ function Desk({ data }: { data: Data }) {
         : asset(a.id, l.sn + ".m4a");
       loaded.current = n;
     }
-    el.playbackRate = p.speed || 1;
+    el.defaultPlaybackRate = el.playbackRate = p.speed || 1;
     el.currentTime = point / 1000;
     lastPoint.current = { track: n, time: point };
     change(n);
@@ -1436,7 +1437,7 @@ function Desk({ data }: { data: Data }) {
           <audio
             aria-label="课堂录音"
             ref={audio}
-            controls
+            controls={!listening}
             preload="metadata"
             onPlay={() => {
               playingNow(true);
@@ -1472,37 +1473,35 @@ function Desk({ data }: { data: Data }) {
           />
           {message && <small>{message}</small>}
           <div className="player-body">
-            <div className="row between">
-              <button onClick={() => scrub(time - 10000)}>−10 秒</button>
-              <button onClick={() => scrub(time + 10000)}>+10 秒</button>
-              <select
-                aria-label="播放速度"
-                value={p.speed || 1}
-                onChange={(e) => {
-                  const speed = +e.target.value;
-                  audio.current!.playbackRate = speed;
-                  edit((s) => ({ ...s, speed }));
-                }}
-              >
-                {[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => (
-                  <option key={v} value={v}>
-                    {v}×
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!listening && (
+              <div className="row between">
+                <button onClick={() => scrub(time - 10000)}>−10 秒</button>
+                <button onClick={() => scrub(time + 10000)}>+10 秒</button>
+                <select
+                  aria-label="播放速度"
+                  value={p.speed || 1}
+                  onChange={(e) => {
+                    const speed = +e.target.value;
+                    audio.current!.playbackRate = speed;
+                    edit((s) => ({ ...s, speed }));
+                  }}
+                >
+                  {speeds.map((v) => (
+                    <option key={v} value={v}>
+                      {v}×
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <StudioSlides
               lesson={lesson}
               time={time}
               active={listening}
-              playing={playing}
+              media={audio}
               caption={speaking ? line?.[2] : undefined}
               browse={browse}
               setBrowse={setBrowse}
-              toggle={() => {
-                if (playing) audio.current?.pause();
-                else play(lesson.n, time);
-              }}
               scrub={scrub}
               play={(t) => play(lesson.n, t)}
               open={() => navigate("原声")}

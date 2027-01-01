@@ -73,23 +73,7 @@ body .workspace .studio .isListening .studio-player {
   display: none;
 }
 .isListening .studio-player audio {
-  height: 36px;
-  margin: 12px 0 8px;
-}
-.isListening .player-body > .row:first-child {
-  gap: 8px;
-  justify-content: flex-start;
-  margin: 0 0 8px;
-}
-.isListening .player-body > .row:first-child button {
-  padding: 5px 9px;
-  color: #465e86;
-  background: #f6f8fd;
-  border-radius: 7px;
-}
-.isListening .player-body > .row:first-child select {
-  margin-left: auto;
-  padding: 4px 8px;
+  display: none;
 }
 .studioSplitter {
   grid-area: 1/2;
@@ -183,7 +167,6 @@ body .workspace .studio .isListening .studio-player {
 .slideTools,
 .slideNav,
 .slideTurn,
-.slideTransport,
 .slidePlaceholder {
   display: flex;
   align-items: center;
@@ -260,7 +243,7 @@ body .slideStage .slideSurface :is(img, canvas) {
   max-height: none;
   object-fit: contain;
   display: block;
-  cursor: zoom-in;
+  cursor: pointer;
   border-radius: 0;
 }
 .slideTurn {
@@ -339,10 +322,20 @@ body .slideStage .slideSurface :is(img, canvas) {
 .slideStage.full .slideNav {
   justify-content: center;
 }
-.slideStage.full .slideSurface :is(canvas, img) {
-  cursor: zoom-out;
+.slideStage:is(.full, .mini) .playScreen {
+  flex: 1;
+}
+.slideStage:is(.full, .mini) .slideViewport {
+  height: 100%;
+}
+.slideStage.full .slideSwitch button:not([aria-pressed="true"]) {
+  color: #d7e3ff;
+}
+.slideStage.full .slideSwitch button:hover {
+  color: #27334b;
 }
 .slideSubtitle {
+  min-height: 1.6em;
   margin: auto;
   text-align: center;
   line-height: 1.6;
@@ -350,16 +343,43 @@ body .slideStage .slideSurface :is(img, canvas) {
   max-height: 3.2em;
   overflow: auto;
 }
-.slideTransport {
-  flex-wrap: nowrap;
-  gap: 10px;
-  font-variant-numeric: tabular-nums;
+@media (min-width: 700px) {
+  .slideStage.full {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+  }
+  .slideStage.full .slideBar {
+    display: contents;
+  }
+  .slideStage.full .slideTools {
+    grid-area: 1 / 3;
+  }
+  .slideStage.full .slideNav {
+    grid-area: 1 / 2;
+    justify-self: center;
+  }
+  .slideStage.full .slideTurn select {
+    max-width: min(250px, 22vw);
+  }
+  .slideStage.full .playScreen {
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch;
+  }
+  .slideStage.full .slideSubtitle {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .slideStage.full .playbackBar {
+    grid-area: 4 / 1 / 5 / -1;
+  }
 }
-.slideTransport input {
-  flex: 1;
-  min-width: 40px;
-  accent-color: #617bff;
-  cursor: pointer;
+@media (max-height: 500px) {
+  .slideStage.full {
+    padding: 4px 10px;
+    gap: 3px;
+  }
 }
 .slideStage.mini {
   position: fixed;
@@ -407,11 +427,6 @@ body .slideStage .slideSurface :is(img, canvas) {
 }
 .slideStage.mini .slideTurn button {
   width: 24px;
-}
-.slideStage.mini .slideTransport {
-  padding-right: 15px;
-  gap: 4px;
-  font-size: 12px;
 }
 .slideStage.mini:not(.detached) .slideBar,
 .gripMove,
@@ -502,9 +517,6 @@ body .slideStage .slideSurface :is(img, canvas) {
   .slideStage.full .slideBar button {
     font-size: 12px;
     padding: 3px 6px;
-  }
-  .slideStage.full .slideTransport {
-    gap: 3px;
   }
   .slideStage.full {
     padding: 10px;

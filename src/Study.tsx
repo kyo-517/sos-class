@@ -173,6 +173,12 @@ export function Reader() {
         a.modal ||
         (a.drawer && matchMedia("(max-width: 999px)").matches) ||
         !x ||
+        replay.full ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
         /INPUT|TEXTAREA|SELECT|AUDIO|VIDEO/.test(
           (e.target as HTMLElement).tagName,
         )
@@ -447,6 +453,17 @@ export function Reader() {
         </div>
         <div
           className="sheetViewport"
+          onClick={
+            replay.toggle &&
+            ((e) => {
+              if (
+                e.detail <= 1 &&
+                (e.target as Element).matches("img.original,canvas")
+              )
+                replay.toggle?.();
+            })
+          }
+          data-playable={replay.toggle ? true : undefined}
           ref={viewport}
           tabIndex={0}
           role="region"

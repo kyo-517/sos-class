@@ -16,6 +16,7 @@ import {
   lessonVisuals,
   visualAt,
 } from "./replayTimeline";
+import { usePlayback } from "./Playback";
 import { StudioTranscript } from "./StudioTranscript";
 import "./replayReader.css";
 
@@ -49,11 +50,13 @@ function ReplayCaptions({
   src,
   rows,
   play,
+  full,
 }: {
   media: RefObject<HTMLMediaElement | null>;
   src: string;
   rows: Lines;
   play: (ms: number) => void;
+  full: boolean;
 }) {
   const [index, setIndex] = useState(-1);
   const [speaking, setSpeaking] = useState(false);
@@ -75,6 +78,8 @@ function ReplayCaptions({
       el.removeEventListener("seeking", sync);
     };
   }, [media, src, rows]);
+  if (full)
+    return <div className="slideSubtitle">{speaking && rows[index]?.text}</div>;
   return (
     <section className="replayCaptions" aria-label="课堂字幕">
       <StudioTranscript
@@ -112,6 +117,12 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
     lesson && src && d.subtitled ? d.base : undefined,
   );
   const video = !!local || ["mp4", "mov", "m4v"].includes(d?.mediaExt || "");
+  const player = usePlayback({
+    media,
+    source: src,
+    enabled: !!lesson && !drawing,
+    screen: !!lesson && !!src && video,
+  });
   const timeline = useMemo(
     () => (lesson ? lessonVisuals(d, a.docs, a.all) : undefined),
     // The timeline follows document revisions, not reading progress. Rebuilding
@@ -186,6 +197,7 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
       media={media}
       src={src}
       rows={rows}
+      full={player.full}
       play={(ms) => {
         const el = media.current;
         if (!el) return;
@@ -198,36 +210,46 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
   const controls = (
     <section className="replayReader" aria-label="课堂回放">
       {src && (
-        <Player
-          ref={(el) => {
-            media.current = el;
-          }}
-          key={src}
-          src={src}
-          aria-label="老师讲解"
-          controls
-          preload="metadata"
-          onLoadedMetadata={(e) => {
-            if (requested.current > 0)
-              e.currentTarget.currentTime = requested.current / 1000;
-            else update(0);
-          }}
-          onTimeUpdate={(e) =>
-            update(Math.round(e.currentTarget.currentTime * 1000))
-          }
-          onSeeked={(e) =>
-            update(Math.round(e.currentTarget.currentTime * 1000), true)
-          }
-          onPause={(e) => {
-            if (e.currentTarget.readyState)
-              update(Math.round(e.currentTarget.currentTime * 1000), true);
-          }}
-          onError={() =>
-            fail(
-              "无法播放这份媒体，请检查文件是否还在，或选择浏览器支持的视频。",
-            )
-          }
-        />
+        <div
+          ref={player.root}
+          className={"readerMedia" + (player.full ? " full" : "")}
+        >
+          <div className="playScreen" {...(video ? player.surface : {})}>
+            <Player
+              ref={(el) => {
+                media.current = el;
+              }}
+              key={src}
+              src={src}
+              aria-label="老师讲解"
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                if (requested.current > 0)
+                  e.currentTarget.currentTime = requested.current / 1000;
+                else update(0);
+              }}
+              onTimeUpdate={(e) =>
+                update(Math.round(e.currentTarget.currentTime * 1000))
+              }
+              onSeeked={(e) =>
+                update(Math.round(e.currentTarget.currentTime * 1000), true)
+              }
+              onPause={(e) => {
+                if (e.currentTarget.readyState)
+                  update(Math.round(e.currentTarget.currentTime * 1000), true);
+              }}
+              onError={() =>
+                fail(
+                  "无法播放这份媒体，请检查文件是否还在，或选择浏览器支持的视频。",
+                )
+              }
+            />
+            {video && player.indicator}
+          </div>
+          {player.full && captions}
+          {player.bar}
+        </div>
       )}
       <div className="replayControls">
         {d.track && (
@@ -356,8 +378,10 @@ export function useReplayReader(x: Item | undefined, drawing: boolean) {
   );
   return {
     controls,
-    captions,
+    captions: player.full ? null : captions,
     turn,
+    full: player.full,
+    toggle: src && !drawing ? player.toggle : undefined,
     image,
     source,
     imageError: () => unavailable(image || ""),

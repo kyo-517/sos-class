@@ -1,0 +1,261 @@
+.playScreen {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+[data-play-surface] {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.playFeedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  background: #111a30db;
+  color: white;
+  padding: 13px 19px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: playFlash 800ms ease-out forwards;
+}
+.playFeedback svg {
+  width: 18px;
+}
+@keyframes playFlash {
+  0%,
+  66% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.playbackBar {
+  --play-ink: #35456b;
+  --play-quiet: #647495;
+  --play-tint: #edf0ff;
+  --play-accent: #4d5ee9;
+  color: var(--play-ink);
+  container: playback / inline-size;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+.full .playbackBar {
+  --play-ink: #f4f6ff;
+  --play-quiet: #b4c1df;
+  --play-tint: #28334f;
+  --play-accent: #8494ff;
+  color-scheme: dark;
+}
+.full[data-idle]:is(.slideStage, .readerMedia) {
+  padding: 0;
+  gap: 0;
+  cursor: none;
+}
+.full[data-idle]:is(.slideStage, .readerMedia)
+  > :is(.slideBar, .slideNav, .playbackBar) {
+  display: none;
+}
+.full[data-idle] [data-play-surface],
+.full[data-idle] .slideSurface :is(img, canvas) {
+  cursor: none;
+}
+.playbackBar input[type="range"] {
+  accent-color: var(--play-accent);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: block;
+  height: 22px;
+}
+.playbackBar input.playTimeline {
+  width: 100%;
+}
+.seekRail {
+  position: relative;
+}
+.seekRail span {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  background: #16203a;
+  color: white;
+  box-shadow: 0 1px 6px #0002;
+}
+.playTools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+.playbackBar .playTools button {
+  position: relative;
+  min-height: 34px;
+  height: 34px;
+  width: 34px;
+  padding: 0;
+  border-radius: 8px;
+  color: inherit;
+  flex: none;
+}
+.playbackBar .playTools button:hover,
+.playbackBar .playTools button[aria-expanded="true"] {
+  background: var(--play-tint);
+  color: var(--play-accent);
+}
+.playTools button svg {
+  width: 19px;
+  height: 19px;
+}
+.playbackBar .playTools button.playMain {
+  background: #5061e8;
+  border-radius: 50%;
+  color: white;
+  margin-right: 4px;
+}
+.playbackBar .playTools button.playMain:hover {
+  background: #3545c4;
+}
+.playMain svg {
+  padding: 1px;
+}
+.playSkip span {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 700;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -45%);
+}
+.playTools .playSkip svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.55;
+}
+.playTools time {
+  margin: 0 auto 0 5px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.playTools time span {
+  color: var(--play-quiet);
+  font-weight: 400;
+}
+.playTools input.playVolume {
+  width: clamp(54px, 12cqw, 110px);
+  margin-right: 6px;
+}
+.playTools .playSpeed {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+}
+.playTools .playSpeed select {
+  color: var(--play-ink);
+  background: var(--play-tint);
+  appearance: none;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 22px 0 10px;
+  width: 76px;
+  text-align: center;
+}
+.playSpeed > svg {
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+.keyHelp {
+  position: relative;
+}
+.playKeys {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(100% + 6px);
+  right: -40px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 10px 22px;
+  background: #152039f5;
+  color: white;
+  padding: 16px 18px;
+  border-radius: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 8px 25px #15203930;
+}
+.playKeys kbd {
+  justify-self: end;
+  font: inherit;
+  background: #ffffff26;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+@container playback (width < 610px) {
+  .keyHelp,
+  .playTools input.playVolume {
+    display: none;
+  }
+  .playTools {
+    gap: 2px;
+  }
+}
+@container playback (width < 495px) {
+  .playTools time span {
+    display: none;
+  }
+  .playTools button[title="画中画"] {
+    display: none;
+  }
+  .playTools .playSpeed select {
+    width: 65px;
+    font-size: 12px;
+    padding-left: 6px;
+    padding-right: 18px;
+  }
+}
+@container playback (width < 365px) {
+  .playbackBar .playTools button {
+    width: 30px;
+    min-height: 30px;
+    height: 30px;
+  }
+  .playTools time {
+    margin-left: 1px;
+    font-size: 12px;
+  }
+  .playTools {
+    gap: 1px;
+  }
+}
+@container playback (width < 290px) {
+  .playTools .playSkip {
+    display: none;
+  }
+}

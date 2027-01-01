@@ -90,8 +90,9 @@ export function StudioTranscript({
             follow(false);
         }}
         onClick={(e) => {
-          const value = (e.target as HTMLElement).closest("button")?.dataset
-            .time;
+          const button = (e.target as HTMLElement).closest("button");
+          if (e.detail) button?.blur();
+          const value = button?.dataset.time;
           if (value != null) {
             follow(true);
             play(+value);
