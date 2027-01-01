@@ -1,14 +1,9 @@
 import {extractFacts} from "../src/agent/facts.ts";
 import { unzipSync, strFromU8 } from "fflate";
 import { XMLParser } from "fast-xml-parser";
-import { loadPdfjs } from "./pdfjs.js";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { loadPdfjs, pdfResources } from "./pdfjs.js";
 import { extractFormulaCandidates } from "../src/formula.ts";
 
-const pdfRoot = dirname(
-  fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")),
-);
 const { getDocument, OPS, Util } = await loadPdfjs();
 
 // Measure displayed area, not source pixel dimensions (a high-resolution
@@ -68,9 +63,7 @@ export async function parse(data, ext) {
   if (ext === "pdf") {
     const job = getDocument({
       data: new Uint8Array(data),
-      cMapUrl: join(pdfRoot, "cmaps/"),
-      cMapPacked: true,
-      standardFontDataUrl: join(pdfRoot, "standard_fonts/"),
+      ...pdfResources,
       useSystemFonts: true,
     });
     try {

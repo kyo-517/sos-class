@@ -18,6 +18,10 @@ function pdfWithImage(size) {
     "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\n1234\nendstream",
     `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
   ];
+  return buildPdf(objects);
+}
+
+function buildPdf(objects) {
   let pdf = "%PDF-1.4\n";
   const rows = ["0000000000 65535 f "];
   for (const [i, obj] of objects.entries()) {
@@ -29,6 +33,21 @@ function pdfWithImage(size) {
       `xref\n0 ${rows.length}\n${rows.join("\n")}\ntrailer\n<< /Size ${rows.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`,
   );
 }
+
+test("PDF.js loads the bundled Chinese CMap from the local resource directory", async () => {
+  // GB2312 bytes for 中文, without an embedded ToUnicode map.
+  const stream = "BT /F 12 Tf 10 50 Td <D6D0CEC4> Tj ET\n";
+  const pdf = buildPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F 4 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /GB-EUC-H /DescendantFonts [5 0 R] >>",
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 0 >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+  ]);
+  const [page] = await parse(pdf, "pdf");
+  assert.equal(page.text, "中文");
+});
 
 test("a selectable heading does not suppress OCR of a large image", async () => {
   for (const size of [0, 8, 65]) {

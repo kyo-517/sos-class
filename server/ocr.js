@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { createWorker } from "tesseract.js";
+import { pdfResources } from "./pdfjs.js";
 const worker = await createWorker(["chi_sim", "eng"], 1, {
   langPath: path.resolve("runtime/ocr"),
   cacheMethod: "none",
@@ -8,12 +9,9 @@ const worker = await createWorker(["chi_sim", "eng"], 1, {
 async function scanBook(file, pages) {
   const { createCanvas } = await import("@napi-rs/canvas");
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const root = path.resolve("node_modules/pdfjs-dist");
   const job = getDocument({
     data: new Uint8Array(fs.readFileSync(file)),
-    cMapUrl: path.join(root, "cmaps/"),
-    cMapPacked: true,
-    standardFontDataUrl: path.join(root, "standard_fonts/"),
+    ...pdfResources,
     verbosity: 0,
   });
   const pdf = await job.promise;

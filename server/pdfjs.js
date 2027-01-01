@@ -1,3 +1,17 @@
+import { dirname, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Node reads filesystem paths, but PDF.js requires a trailing "/" on Windows too.
+const pdfRoot = dirname(
+  fileURLToPath(import.meta.resolve("pdfjs-dist/package.json")),
+).replaceAll(sep, "/");
+
+export const pdfResources = {
+  cMapUrl: `${pdfRoot}/cmaps/`,
+  cMapPacked: true,
+  standardFontDataUrl: `${pdfRoot}/standard_fonts/`,
+};
+
 // This path reads PDF text and bookmarks. PDF.js probes an optional
 // native canvas renderer while it is imported and prints warnings to stderr
 // when that renderer is absent. The native macOS version omits it, so ignore
