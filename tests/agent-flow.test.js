@@ -907,7 +907,7 @@ test("knowledge graph accepts replay concepts while excluding generated quizzes 
     graph.nodes.map((x) => x.title),
     ["进程同步与互斥", "最佳适应算法", "热传导方程"],
   );
-  assert.ok(graph.revision.startsWith("v18-"));
+  assert.ok(graph.revision.startsWith("v19-"));
 });
 
 test("confirmed web concepts and formulas survive graph rebuild with external provenance", () => {

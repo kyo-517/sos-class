@@ -1,6 +1,31 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { formulaToLatex } from "./formula";
+import type { ClipboardEvent } from "react";
+
+// KaTeX nests visual and accessible representations. A normal plain-text
+// copy can duplicate symbols and scatter exponents onto separate lines.
+export function copyMathSelection(event: ClipboardEvent<HTMLElement>) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1 ||
+      event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)
+    return;
+  const range = selection.getRangeAt(0).cloneRange();
+  if (!event.currentTarget.contains(range.commonAncestorContainer)) return;
+  const formula = (node: Node) =>
+    (node instanceof Element ? node : node.parentElement)?.closest("[data-tex]");
+  const start = formula(range.startContainer);
+  const end = formula(range.endContainer);
+  if (start) range.setStartBefore(start);
+  if (end) range.setEndAfter(end);
+  const fragment = range.cloneContents();
+  const math = fragment.querySelectorAll<HTMLElement>("[data-tex]");
+  if (!math.length) return;
+  math.forEach((node) => node.replaceWith(node.dataset.tex!));
+  fragment.querySelectorAll("p, div, br").forEach((node) => node.after("\n"));
+  event.clipboardData.setData("text/plain", fragment.textContent || "");
+  event.preventDefault();
+}
 
 export function MathFormula({
   source,
@@ -25,6 +50,7 @@ export function MathFormula({
       return (
         <span
           className={"mathFormula " + (block ? "block" : "inline")}
+          data-tex={block ? "$$" + source + "$$" : "$" + source + "$"}
           title={result.converted ? "由课件原文转换；可对照原页核对" : source}
           dangerouslySetInnerHTML={{ __html: html }}
         />

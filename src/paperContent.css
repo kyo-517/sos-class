@@ -1,0 +1,315 @@
+.worksheet,
+.paperStep {
+  scroll-margin-top: 86px;
+  min-width: 0;
+}
+.worksheet {
+  container-type: inline-size;
+}
+.quizFrame .quizQuestionCard .worksheet h2 {
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  margin: 14px 0 12px;
+  line-height: 1.5;
+}
+.paperContent {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.8;
+  letter-spacing: 0.005em;
+  min-width: 0;
+  color: #273c5b;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.paperContent > :is(p, ul, pre, .sheetScroll) {
+  margin: 12px 0;
+}
+.paperContent > p,
+.quizResultList .paperContent p {
+  line-height: inherit;
+  white-space: pre-line;
+  color: inherit;
+  font-size: inherit;
+}
+.paperContent ul {
+  padding-left: 1.38em;
+}
+.paperContent li::marker {
+  color: #5267bc;
+}
+.paperContent li + li {
+  margin-top: 4px;
+}
+.paperContent em {
+  font-size: inherit;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #244698;
+  font-style: normal;
+  font-weight: 680;
+}
+.paperContent pre {
+  padding: 15px 18px;
+  background: #f5f7fc;
+  color: #17365a;
+  border: 1px solid #e0e5f2;
+  border-radius: 10px;
+  font:
+    14px/1.7 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre;
+  overflow-x: auto;
+}
+.sheetScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d9e1f0;
+  border-radius: 10px;
+  background: white;
+  scroll-padding-inline-start: 5em;
+}
+.paperContent .rowKeys th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-shadow: 1px 0 #e1e8f2;
+}
+.paperContent .rowKeys tbody th {
+  background: #f5f8fd;
+}
+.paperContent table {
+  width: 100%;
+  border-spacing: 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+.paperContent :is(td, th) {
+  padding: 9px 11px;
+  border-bottom: 1px solid #e1e8f2;
+  vertical-align: middle;
+  text-align: left;
+  word-break: normal;
+}
+.paperContent :is(td, th) + :is(td, th) {
+  border-left: 1px solid #e6ebf3;
+}
+.paperContent thead th {
+  color: #2a4889;
+  background: #edf2fc;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.paperContent tbody th {
+  color: #29446b;
+  font-weight: 570;
+  min-width: 3.3em;
+}
+.paperContent tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.paperContent tbody tr:nth-child(even) {
+  background: #f8fafd;
+}
+.paperContent tbody tr:is(:hover, :focus-within) {
+  background: #edf6ff;
+}
+.paperContent td.cellBox {
+  padding: 5px;
+  min-width: 64px;
+}
+.paperContent .cellBox input {
+  margin: 0;
+  width: 100%;
+  min-width: 48px;
+  font: inherit;
+  color: #162f69;
+  background: white;
+  border: 1px solid #b2c2ea;
+  border-radius: 6px;
+  padding: 6px;
+}
+.paperContent .cellBox input::placeholder {
+  color: #7488a9;
+  font-size: 12px;
+}
+.paperContent .cellBox input:focus {
+  outline: 2px solid #3658cd;
+  outline-offset: 0;
+}
+.paperContent .paperFlow {
+  background: #fafcff;
+  padding: 10px;
+}
+.paperFlow svg {
+  height: auto;
+  display: block;
+  margin: auto;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+.paperFlow .level0 rect {
+  stroke: #8ca4e0;
+  fill: #eaf0ff;
+}
+.paperFlow .level0 text {
+  fill: #223f86;
+}
+.paperFlow .level1 rect {
+  stroke: #67aca0;
+  fill: #e1f5ef;
+}
+.paperFlow .level1 text {
+  fill: #155f55;
+}
+.paperFlow .level2 rect {
+  stroke: #a4b6d2;
+  fill: white;
+}
+.paperFlow .level2 text {
+  fill: #263e61;
+}
+.paperFlow rect + text {
+  font-weight: 650;
+}
+.sheetNotes {
+  margin-top: 12px;
+}
+.sheetNotes summary {
+  cursor: pointer;
+  color: #465b83;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+}
+.sheetNotes[open] summary {
+  margin-bottom: 8px;
+}
+.sheetNotes[open] svg {
+  transform: rotate(90deg);
+}
+.worksheet .quizButtons {
+  margin-top: 16px;
+  gap: 9px;
+}
+.sheetSolution,
+.sheetRecorded {
+  border-top: 1px solid #dee5f1;
+  margin-top: 22px;
+  padding-top: 4px;
+}
+.paperSteps {
+  counter-reset: step;
+}
+.paperStep {
+  counter-increment: step;
+}
+.paperStep + .paperStep {
+  margin-top: 24px;
+}
+.paperContent h4,
+.sheetRecorded h3 {
+  margin: 19px 0 10px;
+  font-size: 17px;
+  color: #203c71;
+  line-height: 1.6;
+  font-weight: 680;
+}
+.paperStep h4::before {
+  content: counter(step);
+  background: #4058bc;
+  color: white;
+  width: 25px;
+  height: 25px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 640;
+  border-radius: 50%;
+  vertical-align: 2px;
+  margin-right: 9px;
+}
+.sheetCheck {
+  margin: 20px 0 15px;
+  padding: 13px 16px;
+  background: #edf8f5;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.75;
+  color: #185347;
+}
+.sheetCheck h4 {
+  margin: 0 0 3px;
+  font-weight: 670;
+}
+@container (max-width: 510px) {
+  .quizFrame .quizQuestionCard .worksheet h2 {
+    font-size: 19px;
+  }
+  .paperContent :is(td, th) {
+    padding: 7px;
+  }
+  .paperContent thead th {
+    white-space: normal;
+    text-wrap: balance;
+    min-width: 3.1em;
+  }
+  .paperContent table {
+    font-size: 13.5px;
+  }
+  .paperContent .cellBox input {
+    min-width: 44px;
+    padding-inline: 3px;
+  }
+  .paperContent .rowKeys tbody th {
+    max-width: 8em;
+    overflow-wrap: anywhere;
+  }
+  .paperContent td.cellBox {
+    min-width: 52px;
+    padding: 3px;
+  }
+  .paperContent .paperFlow {
+    padding: 5px;
+  }
+}
+
+.paperContent .myCell {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #26584e;
+  overflow-wrap: anywhere;
+}
+.flowFigure {
+  margin: 14px 0;
+}
+.flowFigure figcaption {
+  display: flex;
+  justify-content: center;
+  color: #566d8b;
+  font-size: 13px;
+  margin-top: 5px;
+  line-height: 1.7;
+}
+.flowFigure figcaption button {
+  color: #294da6;
+  line-height: inherit;
+}
+.paperFlow g[role="button"] {
+  cursor: pointer;
+}
+.paperFlow
+  g[role="button"]:is(:hover, :focus-visible, [aria-pressed="true"])
+  rect {
+  stroke: #314fb5;
+  stroke-width: 2.5;
+}

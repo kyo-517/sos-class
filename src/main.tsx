@@ -102,6 +102,7 @@ type PracticeState =
   | { view: 3; selected: string; query: string; kind: string; tab: string }
   | {
       view: 9;
+      paperId?: string;
       nodeId?: string;
       session: string;
       index: number;
@@ -180,11 +181,15 @@ function useApp() {
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
   const [view, setView] = useState(
-      location.hash === "#studio"
-        ? STUDIO
-        : location.hash === "#replay"
-          ? 5
-          : 0,
+      /^#quiz(?:\/|$)/.test(location.hash)
+        ? 9
+        : location.hash === "#studio"
+          ? STUDIO
+          : location.hash === "#replay"
+            ? 5
+            : location.hash === "#knowledge"
+              ? 3
+              : 0,
     ),
     [modal, setModal] = useState(""),
     [course, setCourse] = useState(""),
@@ -224,7 +229,8 @@ function useApp() {
     go(STUDIO);
   }
   const space = config.spaces.find((x) => x.id === id);
-  const hasClassroom = !!space?.studio || docs.some(d => d.ext === "lesson" && d.track);
+  const hasClassroom =
+    !!space?.studio || docs.some((d) => d.ext === "lesson" && d.track);
   const courses = [...new Set(docs.map((d) => d.course))];
   const curated = new Set(
     Object.keys(state.marks)
@@ -244,7 +250,14 @@ function useApp() {
   );
   const deck = React.useMemo(
     () => studyDeck(all, state),
-    [all, state.marks, state.agent?.practiceSets, state.agent?.flashSets],
+    [
+      all,
+      state.marks,
+      state.agent?.practiceSets,
+      state.agent?.flashSets,
+      state.agent?.studyLibrary,
+      state.agent?.knowledgeNameRepairs,
+    ],
   );
   const first =
     all.find(
@@ -305,11 +318,16 @@ function useApp() {
   function syncViewUrl(n: number) {
     if (
       n === STUDIO ||
+      n === 9 ||
+      /^#quiz(?:\/|$)/.test(location.hash) ||
+      n === 3 ||
+      location.hash === "#knowledge" ||
       location.hash === "#studio" ||
       location.hash === "#replay"
     ) {
       const url = new URL(location.href);
-      url.hash = n === STUDIO ? "studio" : "";
+      url.hash =
+        n === 9 ? "quiz" : n === STUDIO ? "studio" : n === 3 ? "knowledge" : "";
       url.searchParams.set("space", id);
       url.searchParams.delete("lesson");
       window.history.replaceState(null, "", url);
@@ -555,9 +573,11 @@ function useApp() {
     if (view !== 5) return;
     let active = true;
     const refreshSpaces = () => {
-      api("spaces").then((cfg) => {
-        if (active) setConfig(cfg);
-      }).catch(() => {});
+      api("spaces")
+        .then((cfg) => {
+          if (active) setConfig(cfg);
+        })
+        .catch(() => {});
     };
     window.addEventListener("focus", refreshSpaces);
     return () => {
@@ -644,7 +664,7 @@ function useApp() {
     back,
     practice,
     practiceStart,
-    reviewFocus: view === 2 ? reviewFocus : undefined,
+    reviewFocus: view === 2 || view === 9 ? reviewFocus : undefined,
     setReviewFocus,
     openPractice,
     previous: navHistory[navHistory.length - 1],
@@ -769,11 +789,15 @@ function App() {
           >
             <BrainCircuit />
             模拟作答
-            {a.state.agent?.quiz?.status === "answering" && (
-              <em>
-                {a.state.agent.quiz.index + 1}/
-                {a.state.agent.quiz.questions.length}
-              </em>
+            {a.state.agent?.papers?.length ? (
+              <em>{a.state.agent.papers.length} 套</em>
+            ) : (
+              a.state.agent?.quiz?.status === "answering" && (
+                <em>
+                  {a.state.agent.quiz.index + 1}/
+                  {a.state.agent.quiz.questions.length}
+                </em>
+              )
             )}
           </button>
           <button
@@ -1356,7 +1380,8 @@ function Library() {
   );
 }
 function SearchView() {
-  const { id, all, jump, hasClassroom, studio, ask, state, go, setModal } = useStudy(),
+  const { id, all, jump, hasClassroom, studio, ask, state, go, setModal } =
+      useStudy(),
     [q, set] = useState("");
   const deferred = React.useDeferredValue(q.trim());
   const [reply, receive] = useState<

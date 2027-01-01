@@ -209,7 +209,8 @@ export function formulaToLatex(
   input: string,
   delimited = false,
 ): LatexResult {
-  let value = cleanFormula(input);
+  // A leading minus in explicit TeX is part of the expression, never a list bullet.
+  let value = delimited ? input.trim() : cleanFormula(input);
   let converted = false;
   for (const [pattern, replacement] of symbols) {
     const next = value.replace(pattern, replacement);

@@ -173,7 +173,12 @@ export function ExamFocus() {
           选择范围与题量
         </button>
         {quiz?.status === "answering" && (
-          <button className="btn soft" onClick={() => a.go(9)}>
+          <button
+            className="btn soft"
+            onClick={() =>
+              a.openPractice({ view: 9, session: quiz.id, index: quiz.index })
+            }
+          >
             进入模拟作答 · 第 {quiz.index + 1}/{quiz.questions.length} 题
           </button>
         )}
@@ -208,7 +213,12 @@ export function ExamFocus() {
               ))}
             </ul>
           )}
-          <button className="btn primary" onClick={() => a.go(9)}>
+          <button
+            className="btn primary"
+            onClick={() =>
+              a.openPractice({ view: 9, session: quiz.id, index: quiz.index })
+            }
+          >
             <Play size={15} />
             进入专用模拟作答
           </button>

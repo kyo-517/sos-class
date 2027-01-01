@@ -5,7 +5,7 @@ import {
 } from "./agent/questionSet";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Play } from "lucide-react";
-import { api, readingProgress, type Item } from "./core";
+import { api, isGuideCard, readingProgress, type Item } from "./core";
 import { useStudy, readingUnit } from "./main";
 import { MathText } from "./MathFormula";
 import type { KnowledgeNode } from "./agent/types";
@@ -160,7 +160,11 @@ export function NodeResources({
                   key: page.key,
                   title: page.question,
                   meta:
-                    (page.card?.nodeId ? "AI · " : "") +
+                    (isGuideCard(page)
+                      ? "复习库 · "
+                      : page.card?.nodeId
+                        ? "AI · "
+                        : "") +
                     (page.card?.angle || "自测") +
                     " · " +
                     pageLabel(page) +

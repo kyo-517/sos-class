@@ -229,7 +229,7 @@ test("Qwen flash batches reserve space for JSON without changing normal chat", a
   }
 });
 
-test("GLM-5.4 lowers reasoning effort only for card batches and retries unsupported options", async () => {
+test("GLM-5.4 lowers reasoning effort for card batches and retries unsupported options", async () => {
   const requests = [];
   const server = http.createServer(async (req, res) => {
     let body = "";
@@ -271,4 +271,50 @@ test("GLM-5.4 lowers reasoning effort only for card batches and retries unsuppor
   } finally {
     server.close();
   }
+});
+
+test("explanations retry a length cutoff once, never splice broken math or repeat structured calls", async (t) => {
+  const requests = [];
+  const replies = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body));
+    const [content, finish_reason] = replies.shift() ?? ["unexpected", "stop"];
+    if (content === null) {
+      res.statusCode = 429;
+      return res.end("{}");
+    }
+    res.end(JSON.stringify({
+      choices: [{ message: { content, reasoning_content: "hidden" }, finish_reason }],
+    }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const config = {
+    base: "http://127.0.0.1:" + server.address().port + "/v1",
+    name: "glm-5.4",
+  };
+  const ask = (purpose = "explanation") =>
+    tutor("为什么这样做？", [], config, 8000, undefined, purpose);
+  replies.push(["所以 $Y", "length"], ["完整的 $Y$。", "stop"]);
+  assert.deepEqual(await ask(), { text: "完整的 $Y$。", model: config.name });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].max_tokens, 8000);
+  assert.equal(requests[0].reasoning_effort, "low");
+  assert.match(requests[1].messages[0].content, /超过了长度/);
+  assert.doesNotMatch(JSON.stringify(requests[1]), /所以|hidden/);
+  replies.push(["第一段未完", "length"], ["仍未", "length"]);
+  assert.equal((await ask()).truncated, true);
+  assert.equal(requests.length, 4);
+  replies.push(["保留正文", "length"], [null]);
+  assert.deepEqual(await ask(), { text: "保留正文", model: config.name, truncated: true });
+  replies.push(["", "length"], ["完整正文", "stop"]);
+  assert.equal((await ask()).text, "完整正文");
+  replies.push(["[]", "length"]);
+  assert.equal((await ask("flashcards")).text, "[]");
+  assert.equal(requests.length, 9);
+  replies.push(["", "length"], ["", "length"]);
+  await assert.rejects(ask(), /未返回可读正文/);
+  assert.equal(requests.length, 11);
 });

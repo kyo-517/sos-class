@@ -285,6 +285,23 @@ header {
   overflow: auto;
   padding: 6px 0;
 }
+.assistant .bubble .katex-display > .katex {
+  min-width: max-content;
+}
+.assistant .bubble [data-tex]:has(> .katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+.shortAnswerNotice {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #fff5df;
+  color: #805418;
+}
 .welcome {
   padding: 34px 6px;
 }

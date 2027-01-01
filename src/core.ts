@@ -73,6 +73,7 @@ export type Mark = {
   cardAt?: number;
 };
 export type Message = {
+  truncated?: boolean;
   quizTurn?: { sessionId: string; questionId: string };
   fullReplay?: boolean;
   follow?: boolean;
@@ -267,10 +268,13 @@ export function collectionProgress(s: State, docs: Doc[]): CollectionProgress {
 export const percent = (s: State, d: Doc) => readingProgress(s, d).percent;
 export const due = (x: Item) => (x.m.due || 0) <= Date.now() && !!x.answer;
 export const wrong = (x: Item) => !!x.m.wrong && !x.m.level;
+export const isGuideCard = (x: Item) =>
+  !!x.card?.nodeId && x.key.startsWith("guide:");
 // Transcript pages remain searchable and readable evidence, but do not become
 // cards just because they were scanned. Preserve cards the learner explicitly
 // edited, graded or got wrong.
 export function reviewCard(x: Item) {
+  if (isGuideCard(x)) return true;
   if (!["lesson", "vtt", "srt"].includes(x.d.ext)) return true;
   const m = x.m;
   return !!(m.question || m.answer || m.due || m.wrong || m.level);
@@ -321,14 +325,19 @@ export function plan(all: Item[], state: State, now: number) {
       !isScope(role(x.d, state)) &&
       role(x.d, state) !== "仅阅读" &&
       !omitted(state, x.d, x.i) &&
-      (!x.ocrDone || !!x.m.question || !!x.m.answer || !!x.card?.setId),
+      (!x.ocrDone ||
+        !!x.m.question ||
+        !!x.m.answer ||
+        !!x.card?.setId ||
+        isGuideCard(x)),
   );
   const repeat = eligible.filter((x) => x.m.due || x.m.wrong);
   const fresh = eligible.filter(
     (x) =>
       !x.m.due &&
       !x.m.wrong &&
-      (x.card?.setId ||
+      (isGuideCard(x) ||
+        x.card?.setId ||
         x.seen ||
         x.m.note ||
         x.m.answer ||

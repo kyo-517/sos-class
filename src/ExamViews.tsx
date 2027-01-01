@@ -1,3 +1,4 @@
+import { noteTitle } from "./StudyNote";
 import { needsOcr } from "./pdfOcr";
 import { useState, useEffect } from "react";
 import { ChevronDown } from "lucide-react";
@@ -34,7 +35,9 @@ export function Title({ d, i }: { d: Doc; i: number }) {
       d.ext === "lesson" ||
       d.ext === "md" ||
       a.state.marks[d.id + ":" + i]?.title)
-      ? cur.title
+      ? d.ext === "md" && !a.state.exam?.outlines?.[d.id]
+        ? noteTitle(d, i, a.state)
+        : cur.title
       : d.name;
   return (
     <button

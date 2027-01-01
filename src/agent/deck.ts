@@ -1,4 +1,4 @@
-import { reviewCard, type Item, type State } from "../core.ts";
+import { isGuideCard, reviewCard, type Item, type State } from "../core.ts";
 import {
   badGeneratedCard,
   canonical,
@@ -9,6 +9,7 @@ import {
 } from "./facts.ts";
 import type { QuizQuestion } from "./types.ts";
 import { quizPages } from "./quizScope.ts";
+import { librarySources } from "./studyLibrary.ts";
 
 function tag(s: string) {
   let result = 2166136261;
@@ -123,6 +124,8 @@ const decks = new WeakMap<
     marks: State["marks"];
     sets: unknown;
     flashSets: unknown;
+    library: unknown;
+    names: unknown;
     exam: State["exam"];
     cards: Item[];
   }
@@ -131,10 +134,14 @@ export function studyDeck(all: Item[], state: State): Item[] {
   const cached = decks.get(all);
   const sets = state.agent?.practiceSets;
   const flashSets = state.agent?.flashSets;
+  const library = state.agent?.studyLibrary;
+  const names = state.agent?.knowledgeNameRepairs;
   if (
     cached?.marks === state.marks &&
     cached.sets === sets &&
     cached.flashSets === flashSets &&
+    cached.library === library &&
+    cached.names === names &&
     cached.exam === state.exam
   )
     return cached.cards;
@@ -213,6 +220,47 @@ export function studyDeck(all: Item[], state: State): Item[] {
       topics.set(topic, related);
     }
   }
+  if (library) {
+    const sources = librarySources(all, state, library);
+    for (const node of library.nodes) {
+      const page = sources.get(node.refs[0]);
+      if (!page) continue;
+      const g = node.guide;
+      const title = names?.[node.id]?.trim() || node.title;
+      const recall = node.formula
+        ? "写出「" + title + "」的公式，说明使用条件。"
+        : "应用「" + title + "」要检查哪些条件？";
+      const practice = [
+        [
+          "条件",
+          recall,
+          (node.formula ? "$$" + node.formula + "$$" : "") + g.conditions,
+        ],
+        ["应用", g.question, g.solution],
+        ["证明", g.proofTask, g.proof],
+      ];
+      for (const [angle, question, answer] of practice) {
+        const key = "guide:" + node.id + ":" + angle;
+        cards.push({
+          ...page,
+          title,
+          key,
+          question,
+          answer,
+          m: state.marks[key] || {},
+          card: {
+            nodeId: node.id,
+            topic: title,
+            angle,
+            question,
+            answer,
+            refs: [page.key],
+            hint: g.use,
+          },
+        });
+      }
+    }
+  }
   // Priority chooses the retained copy, not the order the student sees.
   const sourceOrder = new Map(all.map((x, i) => [x.key, i]));
   cards.sort(
@@ -249,6 +297,8 @@ export function studyDeck(all: Item[], state: State): Item[] {
     marks: state.marks,
     sets,
     flashSets,
+    library,
+    names,
     exam: state.exam,
     cards,
   });
@@ -259,6 +309,7 @@ export function cardQuiz(x: Item): QuizQuestion {
     test = fact?.test;
   return {
     id: "card-" + tag(x.key),
+    ...(isGuideCard(x) ? { selfAssess: true } : {}),
     topic: x.title,
     nodeId: fact?.nodeId,
     type: "short",

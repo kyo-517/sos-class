@@ -136,13 +136,117 @@
     source.startsWith(location.origin + "/") &&
     /\.(mp4|m4a|mov|mp3)(\?|$)/i.test(source)
   ) {
-    const ext = same(source).pathname.split(".").pop();
+    const url = same(source);
+    const ext = url.pathname.split(".").pop();
+    const lesson = location.href;
+    const checkPlayer = () => {
+      controller.signal.throwIfAborted();
+      if (player.mediaKeys) throw Error("无法保存受保护的回放。");
+      if (
+        !player.isConnected ||
+        player.currentSrc !== source ||
+        location.href !== lesson
+      )
+        throw Error("回放已切换，请关闭面板并在目标课次重新打开扩展。");
+    };
+    const mb = (size) => (size / 1024 ** 2).toFixed(1) + " MB";
     button("保存本节媒体", async () => {
       say("正在读取当前回放…");
-      const r = await get(source);
-      if (/text|json/.test(r.headers.get("content-type") || ""))
-        throw Error("未返回可读媒体");
-      save(await r.blob(), ext);
+      const parts = [];
+      let size = 4 * 1024 ** 2,
+        offset = 0,
+        total,
+        validator;
+      // Retry only the missing range. Keep the browser's Blob backing store
+      // instead of copying a whole lecture into a JavaScript byte array.
+      async function readPart(signal, timer) {
+        checkPlayer();
+        const end = Math.min(offset + size, total ?? Infinity) - 1;
+        const r = await fetch(url, {
+          mode: "same-origin",
+          cache: "no-store",
+          headers: { Range: "bytes=" + offset + "-" + end },
+          signal,
+        });
+        function reject(message) {
+          r.body?.cancel().catch(() => {});
+          throw Error(message);
+        }
+        if (r.status === 401 || r.status === 403)
+          reject("回放链接可能已失效，请刷新页面并登录后重新播放本节。");
+        if ([408, 429].includes(r.status) || r.status >= 500) {
+          await r.body?.cancel();
+          return false;
+        }
+        if (r.status !== 206 && r.status !== 200)
+          reject("无法读取回放（HTTP " + r.status + "），请刷新页面再试。");
+        if (/text|json|xml/i.test(r.headers.get("Content-Type") || ""))
+          reject("返回的不是媒体文件，请刷新页面并确认本节可以播放。");
+        const range = r.headers.get("Content-Range");
+        const tag = r.headers.get("ETag") || r.headers.get("Last-Modified");
+        let expected = Number(r.headers.get("Content-Length"));
+        if (r.status === 206) {
+          const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(range);
+          if (!match) reject("回放分段信息不完整，请刷新后重试。");
+          const [, start, last, length] = match.map(Number);
+          if (
+            !Number.isSafeInteger(length) ||
+            start !== offset ||
+            last < start ||
+            last > end ||
+            last >= length ||
+            (total !== undefined && (total !== length || tag !== validator))
+          )
+            reject("回放文件或分段位置已变化，已停止保存。请刷新后重试。");
+          total = length;
+          validator = tag;
+          expected = last - start + 1;
+        } else {
+          // Servers that ignore Range may need longer than a chunk timeout
+          // to send the whole file. Never append a full response to a prefix.
+          if (range || total !== undefined)
+            reject("回放不再支持分段读取，请刷新页面后重试。");
+          clearTimeout(timer);
+          say("正在读取完整回放，请保留此页…");
+        }
+        const part = await r.blob();
+        checkPlayer();
+        if (!part.size || (expected && part.size !== expected)) return false;
+        total ??= part.size;
+        parts.push(part);
+        offset += part.size;
+        return true;
+      }
+      let failures = 0;
+      do {
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), 90000);
+        try {
+          const signal = AbortSignal.any([controller.signal, timeout.signal]);
+          if (await readPart(signal, timer)) {
+            failures = 0;
+            say("正在保存本节 · " + mb(offset) + " / " + mb(total));
+            continue;
+          }
+        } catch (error) {
+          checkPlayer();
+          if (!["TypeError", "NetworkError", "AbortError"].includes(error.name))
+            throw error;
+        } finally {
+          clearTimeout(timer);
+        }
+        size = 1024 ** 2;
+        if (++failures > 3)
+          throw Error(
+            "下载中断，已重试 3 次。请检查网络，刷新回放页并重新播放本节后再试。",
+          );
+        say("已读取 " + mb(offset) + "，正在重试 " + failures + " / 3…");
+        await new Promise((resolve) =>
+          setTimeout(resolve, 500 * 2 ** (failures - 1)),
+        );
+      } while (total === undefined || offset < total);
+      checkPlayer();
+      save(new Blob(parts, { type: parts[0].type }), ext);
     });
   } else {
     const manifest = /\.m3u8(\?|$)/.test(source)

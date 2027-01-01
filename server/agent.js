@@ -250,10 +250,30 @@ function providerFailure(status, code, detail) {
   );
 }
 
-// Adapter for OpenAI-compatible Chat Completions endpoints. It keeps vendor
-// extensions optional, accepts both string and multipart text responses, and
-// retries only for two common parameter-version differences.
+// Only conversational answers can be rewritten. Grading, retrieval and
+// structured generation have separate limits and validation rules.
 export async function tutor(prompt, history, config = {}, limit = 2400, signal, purpose) {
+  const explain = purpose === "explanation";
+  const request = (shorter) =>
+    completion(prompt, history, config, limit, signal, purpose, shorter);
+  const first = await request(false);
+  if (!explain || !first.truncated || signal?.aborted) return first;
+
+  // A cutoff can be in the middle of a TeX command. Regenerate a self-contained
+  // answer once, without splicing fragments or passing back private reasoning.
+  try {
+    const retry = await request(true);
+    if (retry.text && (!retry.truncated || retry.text.length > first.text.length))
+      return retry;
+  } catch (error) {
+    if (!first.text || signal?.aborted) throw error;
+  }
+  if (first.text) return first;
+  throw Error("模型两次达到输出上限，未返回可读正文。请缩小问题范围或切换模型");
+}
+
+// Adapter for OpenAI-compatible Chat Completions endpoints.
+async function completion(prompt, history, config, limit, signal, purpose, shorter) {
   const key = config.base ? config.key : process.env.MODEL_KEY;
   const base = (
     config.base ||
@@ -273,12 +293,20 @@ export async function tutor(prompt, history, config = {}, limit = 2400, signal, 
     })),
     { role: "user", content: prompt },
   ];
+  const explain = purpose === "explanation";
+  if (explain) {
+    messages[0].content +=
+      "学生说没懂时，先用日常语言解释这一步的目的，再说明新符号和必要条件。用原题符号，只讲一种方法，每个等式说明理由。长公式分行，写完最后一步和结论。若只要提示或对照，严格保留原来的限制。";
+    if (shorter)
+      messages[0].content +=
+        "上次回答超过了长度上限。请从头简明地完整回答原问题，省去背景、其他方法和重复说明，保留必要推导，优先在 500 字内讲完。";
+  }
   let tokenField = "max_tokens";
   // A structured batch can exhaust the output budget before the first
   // JSON item. GLM-5.4 always reasons, but supports a lower effort level.
-  const glmBatch = purpose === "flashcards" && /^(?:zhipu\/)?glm-5\.4$/i.test(model);
-  let lowerEffort = glmBatch;
-  const timeoutSeconds = glmBatch ? 180 : 90;
+  const glm = /^(?:zhipu\/)?glm-5\.4$/i.test(model);
+  let lowerEffort = glm && (explain || purpose === "flashcards");
+  const timeoutSeconds = lowerEffort ? 180 : 90;
   let disableThinking =
     config.name === "qwen-flash" ||
     (purpose === "flashcards" && /^qwen[34](?:[.-]|$)/i.test(model));
@@ -348,8 +376,9 @@ export async function tutor(prompt, history, config = {}, limit = 2400, signal, 
   }
   const choice = payload?.choices?.[0];
   const text = responseText(choice?.message?.content).trim();
-  if (!text) {
-    if (choice?.finish_reason === "length")
+  const truncated = choice?.finish_reason === "length";
+  if (!text && !(explain && truncated)) {
+    if (truncated)
       throw Error(
         "模型输出预算已耗尽，未返回可读正文。请重试，或在服务商处改用非思考模式",
       );
@@ -361,6 +390,7 @@ export async function tutor(prompt, history, config = {}, limit = 2400, signal, 
   }
   return {
     text,
+    ...(truncated && { truncated: true }),
     model:
       typeof payload.model === "string" && payload.model.trim()
         ? payload.model.trim().slice(0, 160)

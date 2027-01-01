@@ -38,16 +38,18 @@ export function nodeResources(all: Item[], state: State, node: KnowledgeNode) {
   const courses = new Set([...pages].map((x) => x.d.course));
   const title = normalize(node.title).trim();
   // Reverse the page links used by PracticeLinks, including recording chapters.
-  for (const x of pages) if (x.sourceKey) refs.add(x.sourceKey);
-  for (const x of all) {
-    if (
-      refs.has(x.key) ||
-      (x.sourceKey && refs.has(x.sourceKey)) ||
-      (title.length >= 2 &&
-        courses.has(x.d.course) &&
-        normalize(x.title).trim() === title)
-    )
-      pages.add(x);
+  if (!node.guide) {
+    for (const x of pages) if (x.sourceKey) refs.add(x.sourceKey);
+    for (const x of all) {
+      if (
+        refs.has(x.key) ||
+        (x.sourceKey && refs.has(x.sourceKey)) ||
+        (title.length >= 2 &&
+          courses.has(x.d.course) &&
+          normalize(x.title).trim() === title)
+      )
+        pages.add(x);
+    }
   }
   const namesTopic = (text: string) =>
     title.length >= 2 && normalize(text).includes(title);
@@ -63,6 +65,12 @@ export function nodeResources(all: Item[], state: State, node: KnowledgeNode) {
         !!q && sameCourse(q.refs) && namesTopic(q.question),
     );
   const sources = [...pages];
+  if (node.guide) {
+    const order = new Map(node.refs.map((k, i) => [k, i]));
+    sources.sort(
+      (a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity),
+    );
+  }
   const relevant = new Set(
     sources
       .filter(
@@ -78,6 +86,7 @@ export function nodeResources(all: Item[], state: State, node: KnowledgeNode) {
   );
   const refsForNode = new Set(sources.map((x) => x.key));
   const cards = studyDeck(all, state).flatMap((card) => {
+    if (node.guide && !card.card?.nodeId) return [];
     if (card.card?.nodeId && card.card.nodeId !== node.id) return [];
     const refs = card.card!.refs.filter((key) =>
       card.card?.nodeId === node.id ? refsForNode.has(key) : relevant.has(key),
@@ -181,7 +190,9 @@ export function nodeQuestions(
     hint: "先回忆定义，再说明关键条件或用途。",
     refs: node.refs,
   };
-  if (node.kind === "formula" && node.formula) {
+  if (node.guide) {
+    for (const task of diverse(resources.cards.map(cardQuiz))) add(task);
+  } else if (node.kind === "formula" && node.formula) {
     for (const card of resources.cards)
       if (card.card?.nodeId === node.id) add(cardQuiz(card));
     const formula = node.formula.trim();

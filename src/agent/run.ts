@@ -201,14 +201,16 @@ export async function runDirectAgent(input: {
     ].slice(0, 8);
     return {
       kind: "handled",
-      text: graph.nodes.length
-        ? `已在知识图谱中整理 **${graph.nodes.length - formulas.length} 个知识点**、**${formulas.length} 个公式**和 **${graph.edges.length} 条关系**。\n\n` +
-          `公式：${formulas
-            .slice(0, 5)
-            .map((x: any) => x.title)
-            .join("、")}${formulas.length > 5 ? " 等" : ""}。\n\n` +
-          "到左侧“知识图谱”可以沿关系展开、遮住公式自测，并用“记住了 / 忘了”更新掌握度。配置模型后，也可以在图谱页让 Agent 补充助记线索与前置、应用、易混关系。"
-        : "当前资料中还没有识别出可组织的概念或公式。请先导入可检索的课件、教材或字幕。",
+      text: graph.entry
+        ? `复习库有 **${graph.nodes.length} 个知识点**和 **${graph.edges.length} 条关系**。打开知识图谱，从「${graph.nodes.find((n: any) => n.id === graph.entry)?.title}」开始，先看适用条件，再做例题、推导证明。点击相邻知识点可以追溯推导步骤。`
+        : graph.nodes.length
+          ? `已在知识图谱中整理 **${graph.nodes.length - formulas.length} 个知识点**、**${formulas.length} 个公式**和 **${graph.edges.length} 条关系**。\n\n` +
+            `公式：${formulas
+              .slice(0, 5)
+              .map((x: any) => x.title)
+              .join("、")}${formulas.length > 5 ? " 等" : ""}。\n\n` +
+            "到左侧“知识图谱”可以沿关系展开、遮住公式自测，并用“记住了 / 忘了”更新掌握度。配置模型后，也可以在图谱页让 Agent 补充助记线索与前置、应用、易混关系。"
+          : "当前资料中还没有识别出可组织的概念或公式。请先导入可检索的课件、教材或字幕。",
       refs,
       state: value.state === state ? undefined : value.state,
       agent: {

@@ -1,6 +1,8 @@
 import { useCardChat } from "./useCardChat";
-import { explainCard, hintCard } from "./cardChat";
-import { MathText } from "./MathFormula";
+import { findExamples, solveQuiz } from "./quizStudy";
+import { explainCard, hintCard, looksUnfinished } from "./cardChat";
+import { copyMathSelection, MathText } from "./MathFormula";
+import { PaperContent } from "./PaperContent";
 import { backfill, sourceChecks, priorMessages, type Branch } from "./context";
 import { frameworkRevision } from "./agent/framework";
 import {
@@ -103,13 +105,18 @@ function Answer({
               </span>
             );
           if (v.startsWith("**"))
-            return <strong key={i}>{v.slice(2, -2)}</strong>;
+            return (
+              <strong key={i}>
+                <Answer text={v.slice(2, -2)} refs={refs} open={open} />
+              </strong>
+            );
           const block = v.startsWith("$$") || v.startsWith("\\[");
           const n = block || v.startsWith("\\") ? 2 : 1;
           try {
             return (
               <span
                 key={i}
+                data-tex={v}
                 dangerouslySetInnerHTML={{
                   __html: katex.renderToString(v.slice(n, -n), {
                     displayMode: block,
@@ -205,8 +212,17 @@ function AgentTrace({ run }: { run: AgentRun }) {
     </details>
   );
 }
-function Response({ m, onReply }: { m: Message; onReply?: () => void }) {
+function Response({
+  m,
+  onReply,
+  onExplain,
+}: {
+  m: Message;
+  onReply?: () => void;
+  onExplain?: () => void;
+}) {
   const a = useStudy();
+  const unfinished = looksUnfinished(m);
   const refs = (m.refs || []).map((k) => a.all.find((x) => x.key === k));
   const home = refs.find((r) => r && !isScope(role(r.d, a.state))) || refs[0];
   const recording =
@@ -262,7 +278,18 @@ function Response({ m, onReply }: { m: Message; onReply?: () => void }) {
         m.local &&
         m.agent?.intent !== "quiz" && <small>本地检索 · 资料摘录</small>
       )}
-      <Answer text={m.text} refs={refs} open={open} />
+      {m.local && m.text.startsWith("**本题参考解答**\n\n### ") ? (
+        <PaperContent text={m.text} />
+      ) : (
+        <Answer text={m.text} refs={refs} open={open} />
+      )}
+      {unfinished && (
+        <div className="shortAnswerNotice">
+          {m.truncated
+            ? "模型达到输出上限，讲解未完成。"
+            : "这条回复可能没讲完。"}
+        </div>
+      )}
       {m.fullReplay && (
         <a
           className="btn soft"
@@ -279,6 +306,14 @@ function Response({ m, onReply }: { m: Message; onReply?: () => void }) {
       {!!refs.length && (
         <>
           <div className="replyActions">
+            {onExplain && (
+              <button
+                onClick={onExplain}
+                title="保留原回答，按这条提问重新讲解"
+              >
+                {unfinished ? "重新讲完整" : "讲简单点"}
+              </button>
+            )}
             {onReply && (
               <button onClick={onReply} title="本次提问带上这条问答和出处">
                 追问这条
@@ -438,8 +473,11 @@ export function Assistant() {
       }));
   }, [a.id, a.loading, docsRevision]);
   const knowledgeRev = useMemo(
-    () => (a.all.length ? knowledgeRevision(a.all) : "empty"),
-    [a.all],
+    () =>
+      a.all.length || a.state.agent?.studyLibrary
+        ? knowledgeRevision(a.all, a.state)
+        : "empty",
+    [a.all, a.state.agent?.studyLibrary, a.state.links],
   );
   const preparedKnowledge = useRef("");
   useEffect(() => {
@@ -449,7 +487,8 @@ export function Assistant() {
       (a.docs.some((d) => d.compact && d.subtitled && !d.preview)
         ? "local"
         : null);
-    if (!["local", "ai"].includes(mode || "")) return;
+    if (!a.state.agent?.studyLibrary && !["local", "ai"].includes(mode || ""))
+      return;
     if (a.state.agent?.knowledge?.revision === knowledgeRev) return;
     const key = [a.id, knowledgeRev, mode].join(":");
     if (preparedKnowledge.current === key) return;
@@ -459,7 +498,7 @@ export function Assistant() {
       ...state,
       agent: { ...state.agent, knowledge: local },
     }));
-    if (mode === "ai" && a.config.model)
+    if (!a.state.agent?.studyLibrary && mode === "ai" && a.config.model)
       void enhanceKnowledgeGraph(
         local,
         a.all,
@@ -918,14 +957,18 @@ export function Assistant() {
     set("");
     const answerAt = performance.now();
     let answer = "";
+    let truncated = false;
     try {
-      if (cloud && !blocked)
-        answer = (
-          await api("ask?space=" + a.id, {
-            prompt: modelPrompt,
-            history: messages,
-          })
-        ).text;
+      if (cloud && !blocked) {
+        const result = await api("ask?space=" + a.id, {
+          prompt: modelPrompt,
+          history: messages,
+          purpose: "explanation",
+          maxTokens: 8000,
+        });
+        answer = result.text;
+        truncated = !!result.truncated;
+      }
     } catch (e: any) {
       tell(e.message + " 已改用本地检索。");
       local(true);
@@ -1021,6 +1064,7 @@ export function Assistant() {
     };
     const response: Message = {
       text: answer,
+      ...(truncated && { truncated: true }),
       follow,
       replyTo: replying && follow ? targetIndex : undefined,
       times,
@@ -1052,30 +1096,32 @@ export function Assistant() {
     }));
     wait("");
   }
-  const prompts = focus
-    ? focus.revealed
-      ? [
-          explainCard,
-          "换一个具体例子说明这道题。",
-          "这道题最容易和什么概念混淆？",
-        ]
-      : [hintCard, "我应该先看题目里的哪些条件？"]
-    : x
-      ? [
-          "讲解本页，先说考试怎么用。",
-          ...(x.d.ext === "lesson" ? ["找回这节课的完整回放"] : []),
-          ...(a.space?.studio || a.docs.some((d) => d.recording || d.room)
-            ? ["找出老师讲这部分的原声和例子。"]
-            : []),
-          "用本页出一道题，先不给答案。",
-        ]
-      : [
-          "搭建这门课的学习框架。",
-          "回放里老师提过哪些考试重点？",
-          "根据考情线索生成5道模拟题。",
-          "根据我的错题安排今天的复习。",
-          "分析往年题，找出反复出现的题型。",
-        ];
+  const prompts = focus?.quiz
+    ? [solveQuiz, findExamples, hintCard]
+    : focus
+      ? focus.revealed
+        ? [
+            explainCard,
+            "换一个具体例子说明这道题。",
+            "这道题最容易和什么概念混淆？",
+          ]
+        : [hintCard, "我应该先看题目里的哪些条件？"]
+      : x
+        ? [
+            "讲解本页，先说考试怎么用。",
+            ...(x.d.ext === "lesson" ? ["找回这节课的完整回放"] : []),
+            ...(a.space?.studio || a.docs.some((d) => d.recording || d.room)
+              ? ["找出老师讲这部分的原声和例子。"]
+              : []),
+            "用本页出一道题，先不给答案。",
+          ]
+        : [
+            "搭建这门课的学习框架。",
+            "回放里老师提过哪些考试重点？",
+            "根据考情线索生成5道模拟题。",
+            "根据我的错题安排今天的复习。",
+            "分析往年题，找出反复出现的题型。",
+          ];
   const settings = () => {
     a.closeAssistant();
     a.go(7);
@@ -1083,6 +1129,7 @@ export function Assistant() {
   return (
     <section
       id="assistant"
+      onCopy={copyMathSelection}
       className={"assistant " + (a.drawer ? "opened" : "")}
       inert={!a.drawer}
       aria-label="复习助手"
@@ -1105,7 +1152,9 @@ export function Assistant() {
         <small>
           {a.space?.name}{" "}
           {focus
-            ? "· 闪卡 " + (focus.index + 1)
+            ? focus.quiz
+              ? "· 模拟题 " + (focus.quiz.task.study?.label || focus.index + 1)
+              : "· 闪卡 " + (focus.index + 1)
             : x?.stamp
               ? "· " + x.d.name + " " + x.stamp.slice(0, 8)
               : x
@@ -1137,7 +1186,14 @@ export function Assistant() {
       {focus && (
         <div className="drawerCard" aria-live="polite">
           <strong title={focus.card.question}>
-            <MathText text={focus.card.question} />
+            <MathText
+              text={
+                focus.quiz?.task.study &&
+                focus.quiz.task.answer.startsWith("### ")
+                  ? focus.quiz.task.topic
+                  : focus.card.question
+              }
+            />
           </strong>
           <small>
             {focus.links.sources.slice(0, 1).map((r) => (
@@ -1170,7 +1226,7 @@ export function Assistant() {
             <p>
               {focus
                 ? focus.revealed
-                  ? "追问会带上本题和出处。切换闪卡后，对话会跟着切换。"
+                  ? "追问会带上本题和出处。切题后，对话会跟着切换。"
                   : "翻面前只给思路，查看答案后可以详细讲解。"
                 : "点回答中的编号，回到资料原页。"}
             </p>
@@ -1201,6 +1257,15 @@ export function Assistant() {
             ) : (
               <Response
                 m={m}
+                onExplain={
+                  focus?.quiz &&
+                  cloud &&
+                  !busy &&
+                  !m.local &&
+                  history[i - 1]?.user
+                    ? () => void cardChat.send(false, history[i - 1].text, m)
+                    : undefined
+                }
                 onReply={
                   !focus && cloud && !busy && !m.local && history[i - 1]?.user
                     ? () => {
@@ -1262,7 +1327,7 @@ export function Assistant() {
               className="memoryToggle"
               title={
                 focus
-                  ? "最多参考这张闪卡最近三轮对话"
+                  ? "最多参考本题最近三轮对话"
                   : "追问时最多参考本课程最近三轮连续对话和出处"
               }
             >
@@ -1390,7 +1455,7 @@ export function Assistant() {
           onChange={(e) => set(e.target.value)}
           placeholder={
             focus
-              ? "追问这张闪卡…"
+              ? "追问这一题…"
               : replying
                 ? "本次会带上选中的问答和出处…"
                 : cloud && !remember && last?.refs?.length && !last.local
@@ -1431,10 +1496,10 @@ export function Assistant() {
         <small>
           {focus
             ? cloud
-              ? "会向模型发送本题、参考答案和关联摘录。记住上文仅限本题最近三轮。"
+              ? "发送本题、参考答案和相关摘录。上文限本题最近三轮。达到输出上限时自动重试一次，可能额外计费。"
               : "仅查看本题的本地资料。使用模型可生成详解并追问。"
             : cloud
-              ? "云端回答会发送相关摘录、笔记、学习进度与已保存偏好；不发送密钥。记住上文时会带上主题与最近三轮对话，模糊追问可能多调用一次模型。"
+              ? "发送相关摘录、笔记、学习进度与偏好。记住上文时带上主题与最近三轮对话。模糊追问和输出超限各可能多调用一次模型。"
               : "仅在本机匹配资料，不调用模型。"}
         </small>
       </div>

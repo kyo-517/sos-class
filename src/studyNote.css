@@ -1,0 +1,46 @@
+.sheet .studyNote {
+  white-space: normal;
+  color: #253956;
+}
+.studyNote p {
+  font: inherit;
+  color: inherit;
+  white-space: pre-wrap;
+  margin: 1em 0;
+}
+.studyNote button {
+  color: #425ac7;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.noteTable {
+  overflow: auto;
+}
+.studyNote table {
+  border-collapse: collapse;
+  font-size: 0.91em;
+  line-height: 1.7;
+  width: 100%;
+}
+.studyNote th,
+.studyNote td {
+  padding: 0.65em 0.8em;
+  border: 1px solid #dce4f2;
+  text-align: left;
+  vertical-align: top;
+  min-width: 6em;
+}
+.studyNote th {
+  background: #eff3ff;
+}
+.studyNote .mathFormula,
+.drawerCard .mathFormula {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+.studyNote .katex-display {
+  margin: 0.5em 0;
+}

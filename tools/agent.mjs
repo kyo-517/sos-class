@@ -15,9 +15,14 @@ import {
 import { frameworkOutline } from "../src/agent/framework.ts";
 import { callAgentTool } from "../src/agent/tools.ts";
 import {
+  buildKnowledgeGraph,
   knowledgeEnhancePrompt,
   mergeKnowledgeEnhancement,
 } from "../src/agent/knowledge.ts";
+import {
+  studySourceBatch,
+  validateLibrary,
+} from "../src/agent/libraryImport.ts";
 import {
   activeExamSignals,
   examSignalReply,
@@ -26,6 +31,7 @@ import {
   extractExamSignalsWithModel,
   mergeExamSignals,
 } from "../src/agent/exam-signals.ts";
+import { importPapers } from "../src/agent/paperImport.ts";
 import { answerQuiz, buildQuiz, startQuizText } from "../src/agent/tutor.ts";
 const url =
   (process.env.SOS_CLASS_URL || "http://127.0.0.1:4317").replace(/\/+$/, "") +
@@ -130,6 +136,21 @@ const tools = [
     ["course", "action"],
   ),
   spec(
+    "study_library",
+    "按章节编写可重建的复习库。sources 分页返回允许使用的出处、写作要求和结构。export 导出当前复习库。check 校验完整 library，不写入。save 校验并安装整份复习库，保留学习记录，仅在用户要求更新这门课时使用。已有内容先 export 并保留原 id。",
+    {
+      course,
+      action: { type: "string", enum: ["sources", "export", "check", "save"] },
+      offset: { type: "integer", minimum: 0 },
+      library: {
+        type: "object",
+        description:
+          "遵循 sources 返回的 schema，包含完整节点、双向标签和原文证据",
+      },
+    },
+    ["course", "action"],
+  ),
+  spec(
     "knowledge",
     "从当前课程的概念和公式搭建可跳转的知识网络。enhance 会调用当前已配置模型补充助记线索与关系；save 将结果写回课程状态。",
     {
@@ -151,6 +172,16 @@ const tools = [
       q: { type: "string" },
       id: { type: "string" },
       model: { type: "boolean" },
+    },
+    ["course", "action"],
+  ),
+  spec(
+    "study_paper",
+    "检查或新增逐题对照试卷。按资料键配对题面和解答，引用教材、笔记和图谱节点。不会覆盖现有练习。",
+    {
+      course,
+      action: { type: "string", enum: ["list", "check", "save"] },
+      papers: { type: "array", items: { type: "object" } },
     },
     ["course", "action"],
   ),
@@ -223,6 +254,56 @@ async function run(name, a) {
   const all = items(docs, state).filter(
     (x) => state.exam?.roles?.[x.d.id] !== "仅阅读",
   );
+  if (name === "study_paper") {
+    if (!["list", "check", "save"].includes(a.action))
+      throw Error("未知的试卷操作");
+    const papers =
+      a.action === "list"
+        ? state.agent?.papers || []
+        : importPapers(a.papers, all, state);
+    const added = papers.length - (state.agent?.papers?.length || 0);
+    if (a.action === "save" && added)
+      await request("state" + suffix, {
+        ...state,
+        agent: { ...state.agent, papers },
+      });
+    return {
+      added,
+      saved: a.action === "save" && !!added,
+      papers: papers.map((p) => ({
+        ...p.paper,
+        questions: p.questions.length,
+        points: p.questions.reduce((n, q) => n + q.study.points, 0),
+        answered: p.answers.filter((x) => !x.skipped).length,
+      })),
+    };
+  }
+  if (name === "study_library") {
+    if (!["sources", "export", "check", "save"].includes(a.action))
+      throw Error("未知的复习库操作");
+    if (a.action === "sources") return studySourceBatch(all, state, a.offset);
+    if (a.action === "export") {
+      if (!state.agent?.studyLibrary) throw Error("当前课程还没有复习库");
+      return state.agent.studyLibrary;
+    }
+    const library = validateLibrary(a.library, all, state);
+    const next = { ...state, agent: { ...state.agent, studyLibrary: library } };
+    const graph = buildKnowledgeGraph(all, next);
+    const saved = a.action === "save";
+    if (saved)
+      await request("state" + suffix, {
+        ...next,
+        agent: { ...next.agent, knowledge: graph },
+      });
+    return {
+      saved,
+      nodes: library.nodes.length,
+      edges: library.edges.length,
+      cards: library.nodes.length * 3,
+      sources: Object.keys(library.evidence).length,
+      sections: [...new Set(library.nodes.map((n) => n.section))],
+    };
+  }
   if (name === "profile") {
     const profile = learningProfile(all, state);
     return { profile, summary: profileText(profile) };
@@ -323,14 +404,18 @@ async function run(name, a) {
     }
     if (a.save && nextState !== state)
       await request("state" + suffix, nextState);
-    const formulas = graph.nodes.filter((x) => x.kind === "formula");
+    const formulas = graph.nodes.filter((x) => x.formula);
     return {
+      entry: graph.entry,
+      topics: graph.nodes.length,
       concepts: graph.nodes.filter((x) => x.kind !== "formula").length,
       formulas: formulas.length,
       nodes: graph.nodes.map((x) => ({
         id: x.id,
         kind: x.kind,
         title: x.title,
+        section: x.section,
+        guide: x.guide,
         formula: x.formula,
         cue: x.cue,
         refs: x.refs,
@@ -340,6 +425,7 @@ async function run(name, a) {
         to: x.to,
         type: x.type,
         label: x.label,
+        reverseLabel: x.reverseLabel,
         source: x.source,
       })),
       enhanced: !!graph.enhanced,
@@ -620,7 +706,20 @@ if (name === "mcp") await mcp();
 else if (!name || name === "help") reply(tools);
 else
   try {
-    reply(await run(name, JSON.parse(args || "{}")));
+    const input = JSON.parse(args || "{}");
+    const dataKey =
+      name === "study_library"
+        ? "library"
+        : name === "study_paper"
+          ? "papers"
+          : undefined;
+    if (dataKey && input[dataKey] === "-") {
+      let body = "";
+      process.stdin.setEncoding("utf8");
+      for await (const part of process.stdin) body += part;
+      input[dataKey] = JSON.parse(body);
+    }
+    reply(await run(name, input));
   } catch (e) {
     reply({ error: e.message });
     process.exitCode = 1;

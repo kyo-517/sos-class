@@ -61,13 +61,30 @@ export type KnowledgeNodeKind = "concept" | "formula" | "method";
 export type KnowledgeEdgeKind =
   "formula_of" | "prerequisite" | "related" | "confusable" | "application";
 
+export type StudyGuide = {
+  use: string;
+  conditions: string;
+  proof: string;
+  proofTask: string;
+  question: string;
+  solution: string;
+};
+
 export type KnowledgeNode = {
   id: string;
   kind: KnowledgeNodeKind;
   title: string;
   summary: string;
   summaryOrigin?:
-    "source-definition" | "replay" | "local-extract" | "model-rag" | "web";
+    | "source-definition"
+    | "replay"
+    | "local-extract"
+    | "model-rag"
+    | "web"
+    | "study-guide";
+  guide?: StudyGuide;
+  section?: string;
+  supplement?: boolean;
   summaryEvidence?: string[];
   formula?: string;
   symbols?: string[];
@@ -94,6 +111,7 @@ export type KnowledgeEdge = {
   to: string;
   type: KnowledgeEdgeKind;
   label: string;
+  reverseLabel?: string;
   refs: string[];
   source: "local" | "agent";
 };
@@ -105,6 +123,23 @@ export type KnowledgeGraph = {
   nodes: KnowledgeNode[];
   edges: KnowledgeEdge[];
   enhanced?: boolean;
+  entry?: string;
+};
+
+// Reviewed material is independent of the derived graph and quiz schedules.
+export type StudyLibrary = {
+  version: 1;
+  entry: string;
+  nodes: (Pick<
+    KnowledgeNode,
+    "id" | "title" | "kind" | "refs" | "keywords" | "supplement"
+  > & {
+    section: string;
+    formula?: string;
+    guide: StudyGuide;
+  })[];
+  edges: Omit<KnowledgeEdge, "refs" | "source">[];
+  evidence: Record<string, string>;
 };
 
 export type KnowledgeProgress = Record<
@@ -148,7 +183,19 @@ export type ExamSignalStore = {
   updatedAt: number;
 };
 
+export type PaperStudy = {
+  label: string;
+  points: number;
+  origin: string;
+  rubric: string;
+  concepts: string[];
+  notes: string[];
+  examples: { key: string; title: string; why: string }[];
+};
+
 export type QuizQuestion = {
+  study?: PaperStudy;
+  selfAssess?: boolean;
   quote?: string;
   angle?: string;
   ordered?: boolean;
@@ -189,6 +236,7 @@ export type QuizOptions = {
   ranges?: QuizRange[];
 };
 export type QuizSession = {
+  paper?: { id: string; title: string };
   options?: QuizOptions;
   recent?: string[];
   deferred?: string[];
@@ -203,12 +251,14 @@ export type QuizSession = {
 };
 
 export type AgentState = {
+  studyLibrary?: StudyLibrary;
   memory?: LearningMemory;
   framework?: CourseFramework;
   knowledge?: KnowledgeGraph;
   knowledgeProgress?: KnowledgeProgress;
   examSignals?: ExamSignalStore;
   quiz?: QuizSession;
+  papers?: QuizSession[];
   practiceSets?: Record<string, import("./questionSet.ts").Supplement[]>;
   flashSets?: import("./flashGenerator.ts").FlashSet[];
   nodeQuizzes?: Record<string, QuizSession>;

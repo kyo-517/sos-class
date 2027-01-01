@@ -727,3 +727,104 @@ body:has(.knowledgeDialog[open]) {
   color: #4c5f80;
   overflow-wrap: anywhere;
 }
+.guideSection,
+.knowledgeDirectory strong {
+  font-size: 12px;
+  color: #516797;
+}
+.knowledgeDirectory strong {
+  grid-column: 1/-1;
+  padding: 7px 9px 0;
+}
+.guidePreview {
+  flex: 1;
+  min-width: 0;
+}
+.guidePreview .knowledgeFormula {
+  margin: 0 0 12px;
+  padding: 5px 8px;
+  background: #f5f7ff;
+  border-color: #e1e6fb;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.guidePreview .mathFormula.block {
+  padding-inline: 0;
+}
+.guideTabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.guideTabs button {
+  color: #53658a;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.guideTabs [aria-pressed="true"] {
+  background: #eaf0ff;
+  color: #324fbe;
+}
+.guideText {
+  font-size: 14px;
+  line-height: 1.85;
+  color: #304361;
+  overflow-wrap: anywhere;
+}
+.guideText p {
+  margin: 0 0 9px;
+}
+.guideText .mathFormula.inline {
+  overflow-x: auto;
+  vertical-align: middle;
+}
+.guideText b,
+.guideText summary {
+  color: #38549d;
+  margin-right: 9px;
+  font-size: 13px;
+}
+.guideText summary {
+  cursor: pointer;
+}
+.knowledgeDialog .guideText {
+  font-size: 16px;
+}
+.knowledgeDetail:has(.guidePreview) .readingTools {
+  flex-wrap: wrap;
+  gap: 10px 15px;
+}
+.knowledgeStage .knowledgeNode.formula b {
+  color: inherit;
+  white-space: normal;
+  font-family: inherit;
+  display: -webkit-box;
+}
+.knowledgeStage .knowledgeNode.formula.neighbor {
+  color: #895729;
+}
+.knowledgeStage .knowledgeNode.primary.formula b {
+  color: white;
+}
+.knowledgeStage .knowledgeNode.neighbor small {
+  color: #52698d;
+}
+.libraryTools {
+  border-top: 1px solid #e1e7f3;
+  margin-top: 18px;
+  padding-top: 15px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #506381;
+}
+.libraryTools .row {
+  gap: 10px;
+}
+.knowledgeEmpty .libraryTools .row {
+  justify-content: center;
+}
+.libraryTools input[hidden] {
+  display: none;
+}

@@ -109,9 +109,9 @@ export const agentTools: Record<string, ToolDefinition> = {
     name: "build_knowledge_graph",
     label: "搭建知识关系图",
     description:
-      "从当前课程的课件、教材和课堂回放中提取概念与公式，建立对应、相邻和共同关键词关系。",
+      "优先按已校验的复习库重建知识点和双向联系。没有复习库时从课程资料提取概念、公式与明确的引用关系。",
     run: ({ all, state, now }) => {
-      const revision = knowledgeRevision(all);
+      const revision = knowledgeRevision(all, state);
       const existing = state.agent?.knowledge;
       const graph =
         existing?.revision === revision
@@ -125,7 +125,11 @@ export const agentTools: Record<string, ToolDefinition> = {
       return {
         graph,
         state: nextState,
-        detail: `${graph.nodes.length - formulas} 个知识点 · ${formulas} 个公式 · ${graph.edges.length} 条关系${existing?.revision === revision ? " · 已复用" : ""}`,
+        detail:
+          (graph.entry
+            ? `${graph.nodes.length} 个知识点`
+            : `${graph.nodes.length - formulas} 个知识点 · ${formulas} 个公式`) +
+          ` · ${graph.edges.length} 条关系${existing?.revision === revision ? " · 已复用" : ""}`,
       };
     },
   },

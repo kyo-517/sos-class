@@ -1,11 +1,22 @@
+import { StudyLibraryTools } from "./StudyLibraryTools";
+import { visitQuestion } from "./agent/quizNavigation";
+import { savePaper } from "./quizStudy";
+import { StudyNote, noteTitle } from "./StudyNote";
 import { Pdf } from "./PdfPage";
 import { KnowledgeReading } from "./KnowledgeReading";
 import { practiceLinks } from "./practice";
 import { NodeResources } from "./NodeResources";
 import { mastery } from "./nodeStudy";
 import { useReplayReader } from "./ReplayReader";
-import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
+import React, {
+  useMemo,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
+  BookOpen,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -222,6 +233,9 @@ export function Reader() {
   const previous =
     isScope(role(d, a.state)) &&
     a.all.find((t) => t.key === a.state.trail?.[1] && t.d !== d);
+  const paper = a.state.agent?.papers?.find((p) =>
+    p.questions.some((q) => q.refs.some((k) => k.startsWith(d.id + ":"))),
+  );
   const source = a.all.find((t) => isScope(role(t.d, a.state)));
   const jumpKey = (k: string) => {
     const page = a.all.find((t) => t.key === k);
@@ -269,6 +283,30 @@ export function Reader() {
             返回第 {previous.i + 1} 页
           </button>
         )}
+        {paper?.paper && (
+          <button
+            className="btn soft"
+            onClick={() => {
+              const candidates = paper.questions.filter((q) =>
+                q.refs.includes(x.key),
+              );
+              const index =
+                candidates.length &&
+                !candidates.includes(paper.questions[paper.index])
+                  ? paper.questions.indexOf(candidates[0])
+                  : paper.index;
+              a.update((s) => savePaper(s, paper, visitQuestion(paper, index)));
+              a.openPractice({
+                view: 9,
+                paperId: paper.paper!.id,
+                session: paper.id,
+                index,
+              });
+            }}
+          >
+            逐题对照
+          </button>
+        )}
         {d.ext !== "lesson" && <ListenHere x={x} />}
         {replay.image && replay.source && (
           <button className="btn soft" onClick={() => a.jump(replay.source!)}>
@@ -300,7 +338,10 @@ export function Reader() {
             {d.pages.map((p, n) => (
               <option value={n} key={n}>
                 {n + 1} / {d.pages.length}
-                {p.title ? " · " + p.title : ""}
+                {p.title
+                  ? " · " +
+                    (d.ext === "md" ? noteTitle(d, n, a.state) : p.title)
+                  : ""}
               </option>
             ))}
           </select>
@@ -423,6 +464,8 @@ export function Reader() {
           >
             {d.ext === "pdf" ? (
               <Pdf key={d.id} x={x} />
+            ) : d.ext === "md" ? (
+              <StudyNote x={x} />
             ) : /^(png|jpe?g|webp)$/.test(d.ext) ? (
               <img
                 className="original"
@@ -640,7 +683,10 @@ export function Reader() {
 export function MapView() {
   const a = useStudy(),
     graph = a.state.agent?.knowledge,
-    revision = knowledgeRevision(a.all),
+    revision = useMemo(
+      () => knowledgeRevision(a.all, a.state),
+      [a.all, a.state.agent?.studyLibrary, a.state.links],
+    ),
     saved = a.practiceStart?.view === 3 ? a.practiceStart : undefined,
     [resourceTab, setResourceTab] = useState(saved?.tab || ""),
     detail = useRef<HTMLDivElement>(null),
@@ -678,19 +724,34 @@ export function MapView() {
     );
   const progress = a.state.agent?.knowledgeProgress || {};
   const stale = !!graph && graph.revision !== revision;
+  const compact = (s: string) =>
+    s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const term = compact(query);
   const visible = (graph?.nodes || []).filter(
-    (node) =>
-      (kind === "all" || node.kind === kind) &&
-      (!query.trim() ||
-        (node.title + " " + node.summary + " " + node.keywords.join(" "))
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())),
+    (n) =>
+      (kind === "all" || n.kind === kind) &&
+      (!term ||
+        compact(
+          [
+            n.title,
+            n.section,
+            n.formula,
+            n.summary,
+            ...n.keywords,
+            ...Object.values(n.guide || {}),
+          ].join(" "),
+        ).includes(term)),
   );
   const node =
     visible.find((x) => x.id === selected) ||
-    visible.find((x) => x.kind !== "formula") ||
-    visible.find((x) => x.kind === "formula") ||
+    (term &&
+      visible.find((n) =>
+        [n.title, ...n.keywords].some((t) => compact(t) === term),
+      )) ||
+    (term && visible.find((n) => compact(n.title).includes(term))) ||
+    (!term && visible.find((x) => x.id === graph?.entry)) ||
     visible[0];
+  const primary = node?.guide && a.all.find((x) => x.key === node.refs[0]);
   const incident = node
     ? (graph?.edges || []).filter((edge) =>
         [edge.from, edge.to].includes(node.id),
@@ -698,7 +759,10 @@ export function MapView() {
     : [];
   const neighbors = incident
     .map((edge) => ({
-      edge,
+      edge:
+        edge.to === node?.id && edge.reverseLabel
+          ? { ...edge, label: edge.reverseLabel }
+          : edge,
       node: graph?.nodes.find(
         (x) => x.id === (edge.from === node?.id ? edge.to : edge.from),
       ),
@@ -764,7 +828,7 @@ export function MapView() {
     setExplainError("");
   }
   const nodeText = (item: NonNullable<typeof node>) =>
-    item.kind === "formula" && item.formula
+    !item.guide && item.kind === "formula" && item.formula
       ? item.formula
           .replace(/\\[a-z]+/gi, " ")
           .replace(/[{}]/g, "")
@@ -958,30 +1022,37 @@ export function MapView() {
         ...state,
         agent: {
           ...state.agent,
-          knowledge: {
-            ...current,
-            nodes: [
-              ...current.nodes.filter((item) => item.id !== formulaId),
-              formulaNode,
-            ],
-            edges: [
-              ...current.edges.filter((edge) => edge.to !== formulaId),
-              {
-                from: node.id,
-                to: formulaId,
-                type: "formula_of" as const,
-                label: "联网修复公式",
-                refs: [...node.refs],
-                source: "agent" as const,
+          knowledge: node.guide
+            ? current
+            : {
+                ...current,
+                nodes: [
+                  ...current.nodes.filter((item) => item.id !== formulaId),
+                  formulaNode,
+                ],
+                edges: [
+                  ...current.edges.filter((edge) => edge.to !== formulaId),
+                  {
+                    from: node.id,
+                    to: formulaId,
+                    type: "formula_of" as const,
+                    label: "联网修复公式",
+                    refs: [...node.refs],
+                    source: "agent" as const,
+                  },
+                ],
               },
-            ],
-          },
           formulaRepairs: { version: 1 as const, entries },
         },
       };
     });
     removeCachedResearch(node.id, candidate, "formula");
-    chooseNode(formulaId);
+    if (!node.guide) chooseNode(formulaId);
+    else
+      setWebRepair((old) => ({
+        ...old,
+        candidates: old.candidates.filter((item) => item !== candidate),
+      }));
   }
   function acceptWebConcept(candidate: any) {
     if (!node) return;
@@ -1032,22 +1103,26 @@ export function MapView() {
         ...state,
         agent: {
           ...state.agent,
-          knowledge: {
-            ...current,
-            nodes: [...current.nodes, conceptNode],
-            edges: [
-              ...current.edges,
-              {
-                from: parent.id,
-                to: id,
-                type: "related" as const,
-                label:
-                  candidate.relation === "subtopic" ? "下级知识点" : "相关概念",
-                refs: [],
-                source: "agent" as const,
+          knowledge: node.guide
+            ? current
+            : {
+                ...current,
+                nodes: [...current.nodes, conceptNode],
+                edges: [
+                  ...current.edges,
+                  {
+                    from: parent.id,
+                    to: id,
+                    type: "related" as const,
+                    label:
+                      candidate.relation === "subtopic"
+                        ? "下级知识点"
+                        : "相关概念",
+                    refs: [],
+                    source: "agent" as const,
+                  },
+                ],
               },
-            ],
-          },
           conceptRepairs: { version: 1 as const, entries },
         },
       };
@@ -1057,7 +1132,7 @@ export function MapView() {
       concepts: old.concepts.filter((item) => item !== candidate),
     }));
     removeCachedResearch(parent.id, candidate, "concept");
-    chooseNode(id);
+    if (!node.guide) chooseNode(id);
   }
   function removeCachedResearch(
     nodeId: string,
@@ -1099,7 +1174,8 @@ export function MapView() {
       agent: { ...s.agent, knowledge: local },
     }));
     chooseNode(
-      local.nodes.find((x) => x.kind === "formula")?.id ||
+      local.entry ||
+        local.nodes.find((x) => x.kind === "formula")?.id ||
         local.nodes[0]?.id ||
         "",
     );
@@ -1158,6 +1234,26 @@ export function MapView() {
       },
     }));
   }
+  const libraryTools = (
+    <StudyLibraryTools
+      onLoad={(id) => {
+        manage.current?.close();
+        queryChange("");
+        kindChange("all");
+        chooseNode(id);
+      }}
+    />
+  );
+  if (a.state.agent?.studyLibrary && !graph?.nodes.length)
+    return (
+      <section className="panel knowledgeEmpty">
+        <h2>复习库暂时没有可核对的知识点</h2>
+        <p>
+          请检查课程资料和排除范围。恢复主来源后，知识点和原学习记录会重新显示。
+        </p>
+        {libraryTools}
+      </section>
+    );
   if (!a.all.length)
     return (
       <section className="panel knowledgeEmpty">
@@ -1178,7 +1274,7 @@ export function MapView() {
         <Sparkles size={30} />
         <h2>让 Agent 搭建这门课的知识图谱</h2>
         <p>
-          本地流程会从课件、教材和课堂回放中提取概念，并关联对应公式、相邻内容和共同关键词；不会编造资料里没有的公式。
+          从教材、课件和回放中提取知识点，查看关联公式、适用条件和资料出处。
         </p>
         <div className="row wrap knowledgeStart">
           <button
@@ -1198,6 +1294,7 @@ export function MapView() {
             </button>
           )}
         </div>
+        {libraryTools}
         {busy && <small>{busy}</small>}
         {error && <p className="alert">{error}</p>}
       </section>
@@ -1243,8 +1340,15 @@ export function MapView() {
       <div className="knowledgeTop">
         <h1>知识图谱</h1>
         <small>
-          {graph.nodes.filter((x) => x.kind !== "formula").length} 个知识点 ·{" "}
-          {graph.nodes.filter((x) => x.kind === "formula").length} 个公式
+          {graph.entry
+            ? graph.nodes.length +
+              " 个知识点 · " +
+              graph.edges.length +
+              " 条关系"
+            : graph.nodes.filter((x) => x.kind !== "formula").length +
+              " 个知识点 · " +
+              graph.nodes.filter((x) => x.kind === "formula").length +
+              " 个公式"}
         </small>
         <button
           className="graphManage"
@@ -1262,10 +1366,11 @@ export function MapView() {
           </button>
         </div>
         <p>
-          本地图谱从课件中提取概念和公式。重建会重新整理节点和关系，Agent
-          补充的助记和推断关系会单独标记。
+          {a.state.agent?.studyLibrary
+            ? "重建会按复习库重新核对来源。已排除或原文发生变化的主来源会暂时停用，复习记录保留。例题和证明为整理讲解，可对照资料核查。"
+            : "重建会重新提取知识点与公式。Agent 补充的助记和推断关系会单独标记。"}
         </p>
-        {!graph.nodes.some((item) => item.kind === "formula") && (
+        {!graph.nodes.some((item) => item.formula) && (
           <p className="knowledgeBusy">
             尚未提取到可靠的公式。可在课件阅读页编辑复习卡片，校正公式后重建图谱。
           </p>
@@ -1295,6 +1400,7 @@ export function MapView() {
             </button>
           )}
         </div>
+        {libraryTools}
       </dialog>
       {stale && (
         <p className="alert">
@@ -1311,7 +1417,10 @@ export function MapView() {
         <div className="knowledgeTools">
           <input
             value={query}
-            onChange={(e) => queryChange(e.target.value)}
+            onChange={(e) => {
+              select("");
+              queryChange(e.target.value);
+            }}
             type="search"
             aria-label="搜索概念、公式或符号"
             placeholder="搜索概念、公式或符号…"
@@ -1326,7 +1435,10 @@ export function MapView() {
               <button
                 key={value}
                 className={kind === value ? "active" : ""}
-                onClick={() => kindChange(value)}
+                onClick={() => {
+                  select("");
+                  kindChange(value);
+                }}
               >
                 {label}
               </button>
@@ -1346,21 +1458,27 @@ export function MapView() {
         {directory && (
           <div className="knowledgeDirectory">
             <div>
-              {visible.map((item) => (
-                <button
-                  key={item.id}
-                  className={item.id === node?.id ? "active" : ""}
-                  onClick={() => chooseNode(item.id)}
-                >
-                  <i data-kind={item.kind}>
-                    {item.kind === "formula"
-                      ? "∑"
-                      : item.kind === "method"
-                        ? "M"
-                        : "C"}
-                  </i>
-                  <span>{nodeText(item)}</span>
-                </button>
+              {visible.map((item, index) => (
+                <React.Fragment key={item.id}>
+                  {item.section &&
+                    item.section !== visible[index - 1]?.section && (
+                      <strong>{item.section}</strong>
+                    )}
+                  <button
+                    key={item.id}
+                    className={item.id === node?.id ? "active" : ""}
+                    onClick={() => chooseNode(item.id)}
+                  >
+                    <i data-kind={item.kind}>
+                      {item.kind === "formula"
+                        ? "∑"
+                        : item.kind === "method"
+                          ? "M"
+                          : "C"}
+                    </i>
+                    <span>{nodeText(item)}</span>
+                  </button>
+                </React.Fragment>
               ))}
             </div>
           </div>
@@ -1382,6 +1500,9 @@ export function MapView() {
                           ? "方法"
                           : "知识点"}
                     </small>
+                    {node.section && (
+                      <small className="guideSection">{node.section}</small>
+                    )}
                     <small className="nodeStatus" data-status={status}>
                       {status}
                     </small>
@@ -1450,7 +1571,7 @@ export function MapView() {
                     {!neighbors.length && <small>暂无关联知识点。</small>}
                     {neighbors.map(({ node: other, edge }) => (
                       <button
-                        key={other.id}
+                        key={other.id + edge.type}
                         onClick={() => chooseNode(other.id)}
                       >
                         <i style={{ background: edgeColor(edge.type) }} />
@@ -1587,7 +1708,7 @@ export function MapView() {
                     </button>
                     {around.map(({ node: other, edge }, i) => (
                       <button
-                        key={other.id}
+                        key={other.id + edge.type}
                         className={"knowledgeNode " + other.kind + " neighbor"}
                         style={{
                           left: positions[i].x + "%",
@@ -1615,6 +1736,19 @@ export function MapView() {
                 </div>
                 <KnowledgeReading
                   node={node}
+                  source={
+                    primary && (
+                      <button
+                        onClick={() => a.jump(primary)}
+                        title={primary.d.name}
+                      >
+                        <BookOpen size={14} />
+                        {primary.stamp ||
+                          (node.supplement ? "笔记 " : "原页 ") +
+                            (primary.i + 1)}
+                      </button>
+                    )
+                  }
                   explain={
                     <div className="localExplainBox">
                       <div>
@@ -1640,9 +1774,34 @@ export function MapView() {
                       <div>
                         <b>联网补全知识点与公式</b>
                         <small>
-                          搜索公开百科资料，补充下级概念、相关概念和公式；确认前不会写入图谱。
+                          {node.guide
+                            ? "确认后的百科条目保存在此处，复习库中的公式与证明保持原样。"
+                            : "搜索公开百科资料，补充下级概念、相关概念和公式。确认后才写入图谱。"}
                         </small>
                       </div>
+                      {node.guide &&
+                        [
+                          ...(
+                            a.state.agent?.formulaRepairs?.entries || []
+                          ).filter((r) => r.conceptId === node.id),
+                          ...(
+                            a.state.agent?.conceptRepairs?.entries || []
+                          ).filter((r) => r.parentId === node.id),
+                        ].map((r) => (
+                          <details key={"formula" in r ? r.nodeId : r.id}>
+                            <summary>
+                              已保存的联网补充 ·{" "}
+                              {"formula" in r ? "公式" : r.title}
+                            </summary>
+                            {"formula" in r && (
+                              <MathFormula block source={r.formula} />
+                            )}
+                            <p>{r.explanation}</p>
+                            <a href={r.url} target="_blank" rel="noreferrer">
+                              {r.provider}
+                            </a>
+                          </details>
+                        ))}
                       <label className="webQueryField">
                         <span>联网检索词</span>
                         <input
@@ -1692,7 +1851,7 @@ export function MapView() {
                                 className="btn primary"
                                 onClick={() => acceptWebConcept(candidate)}
                               >
-                                确认加入图谱
+                                {node.guide ? "保存到联网补充" : "确认加入图谱"}
                               </button>
                               <button
                                 className="btn soft"
@@ -1736,7 +1895,9 @@ export function MapView() {
                                 className="btn primary"
                                 onClick={() => acceptWebFormula(candidate)}
                               >
-                                确认采用并加入图谱
+                                {node.guide
+                                  ? "保存到联网补充"
+                                  : "确认采用并加入图谱"}
                               </button>
                               <button
                                 className="btn soft"

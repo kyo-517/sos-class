@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { BookOpen, Maximize2, Sparkles, Globe, X } from "lucide-react";
 import { MathText, MathFormula } from "./MathFormula";
 import type { KnowledgeNode } from "./agent/types";
@@ -7,15 +7,25 @@ export function KnowledgeReading({
   node,
   explain,
   repair,
+  source,
 }: {
   node: KnowledgeNode;
   explain: ReactNode;
   repair: ReactNode;
+  source?: ReactNode;
 }) {
+  const guide = node.guide;
+  const [part, setPart] = useState("条件与用法");
   const reader = useRef<HTMLDialogElement>(null);
   const local = useRef<HTMLDialogElement>(null);
   const web = useRef<HTMLDialogElement>(null);
-  const title = node.kind === "formula" ? "公式讲解" : "知识点讲解";
+  const title = guide
+    ? node.supplement
+      ? "课外补充"
+      : "复习讲解"
+    : node.kind === "formula"
+      ? "公式讲解"
+      : "知识点讲解";
   const origin =
     node.summaryOrigin === "model-rag"
       ? "Agent 根据本机资料生成"
@@ -40,9 +50,57 @@ export function KnowledgeReading({
   );
   const formula = node.formula && (
     <div className="knowledgeFormula">
-      <MathFormula source={node.formula} block />
+      <MathFormula source={node.formula} block delimited={!!guide} />
     </div>
   );
+  const guideText = (full = false) =>
+    guide && (
+      <div className="guideText">
+        {(full || part === "条件与用法") && (
+          <>
+            <p>
+              <b>适用条件</b>
+              <MathText text={guide.conditions} />
+            </p>
+            <p>
+              <b>怎么用</b>
+              <MathText text={guide.use} />
+            </p>
+          </>
+        )}
+        {(full || part === "例题") && (
+          <>
+            <p>
+              <b>例题</b>
+              <MathText text={guide.question} />
+            </p>
+            {full ? (
+              <p>
+                <b>解法</b>
+                <MathText text={guide.solution} />
+              </p>
+            ) : (
+              <details>
+                <summary>查看解法</summary>
+                <MathText text={guide.solution} />
+              </details>
+            )}
+          </>
+        )}
+        {(full || part === "证明思路") && (
+          <>
+            <p>
+              <b>目标</b>
+              <MathText text={guide.proofTask} />
+            </p>
+            <p>
+              <b>推导</b>
+              <MathText text={guide.proof} />
+            </p>
+          </>
+        )}
+      </div>
+    );
   const cue = node.cue && (
     <div className="memoryCue">
       <b>Agent 助记线索</b>
@@ -56,18 +114,38 @@ export function KnowledgeReading({
           <BookOpen size={16} />
           {title}
         </h3>
-        {origin && <span className="summaryOrigin">{origin}</span>}
+        {!guide && origin && <span className="summaryOrigin">{origin}</span>}
         <button onClick={() => reader.current?.showModal()}>
           <Maximize2 size={14} />
           展开阅读
         </button>
       </div>
-      <div className="readingPreview">
+      <div className={guide ? "guidePreview" : "readingPreview"}>
         {formula}
-        {preview}
-        {cue}
+        {guide ? (
+          <>
+            <div className="guideTabs">
+              {["条件与用法", "例题", "证明思路"].map((name) => (
+                <button
+                  key={name}
+                  aria-pressed={part === name}
+                  onClick={() => setPart(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            {guideText()}
+          </>
+        ) : (
+          <>
+            {preview}
+            {cue}
+          </>
+        )}
       </div>
       <div className="readingTools">
+        {source}
         <button onClick={() => local.current?.showModal()}>
           <Sparkles size={14} />
           生成解释
@@ -85,11 +163,12 @@ export function KnowledgeReading({
           </button>
         </div>
         <h2>{node.title}</h2>
-        {origin && <span className="summaryOrigin">{origin}</span>}
         {formula}
-        {summary}
+        {guideText(true)}
+        {origin && <span className="summaryOrigin">{origin}</span>}
+        {(!guide || node.summaryOrigin === "model-rag") && summary}
         {cue}
-        {node.formula && (
+        {node.formula && !guide && (
           <>
             <h3>公式原文</h3>
             <code className="knowledgeRawFormula">{node.formula}</code>

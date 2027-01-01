@@ -1,6 +1,22 @@
 import type { Doc, Item, State } from "../core.ts";
 import { headings, omitted, role } from "../exam.ts";
+import { librarySources } from "./studyLibrary.ts";
 import type { QuizOptions, QuizRange } from "./types.ts";
+
+export function availableQuizSource(x: Item, state: State) {
+  return (
+    !x.d.preview && role(x.d, state) !== "仅阅读" && !omitted(state, x.d, x.i)
+  );
+}
+
+// A previously built graph can outlive an OCR edit or a change in scope.
+export function quizNodes(pages: Map<string, Item>, state: State) {
+  const library = state.agent?.studyLibrary;
+  const live = library && librarySources([...pages.values()], state, library);
+  return (state.agent?.knowledge?.nodes || []).filter(
+    (n) => pages.has(n.refs[0]) && (!n.guide || live?.has(n.refs[0])),
+  );
+}
 
 export function quizMaterial(doc: Doc, state: State) {
   return (

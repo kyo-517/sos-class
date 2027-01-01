@@ -12,6 +12,8 @@ import {
 import { useStudy } from "./main";
 import { review, type Item } from "./core";
 import { MathParagraphs, MathText } from "./MathFormula";
+import { PaperContent, PaperSolution } from "./PaperContent";
+import { solutionSteps } from "./paperFormat";
 import { PracticeLinks } from "./PracticeLinks";
 import {
   bookEntries,
@@ -170,7 +172,11 @@ function Detail({ row, tab }: { row: Entry; tab: string }) {
       )}
       {tab === "错题" && (
         <>
-          <MathParagraphs className="bookText" text={row.question} />
+          {quiz?.task.study && solutionSteps(quiz.task.answer).length ? (
+            <PaperContent text={quiz.task.question} />
+          ) : (
+            <MathParagraphs className="bookText" text={row.question} />
+          )}
           {quiz && (
             <>
               {quiz.task.options?.map((option) => (
@@ -178,16 +184,27 @@ function Detail({ row, tab }: { row: Entry; tab: string }) {
                   <MathText text={option} />
                 </div>
               ))}
-              <p>
-                我的作答 · <MathText text={quiz.answer.text} />
-              </p>
+              {quiz.task.study && solutionSteps(quiz.task.answer).length ? (
+                <>
+                  <h3>我的作答</h3>
+                  <PaperContent text={quiz.answer.text} />
+                </>
+              ) : (
+                <p>
+                  我的作答 · <MathText text={quiz.answer.text} />
+                </p>
+              )}
               <p>{quiz.answer.feedback}</p>
             </>
           )}
           {row.answer && (
             <details className="bookSolution">
               <summary>查看参考答案</summary>
-              <MathParagraphs className="bookText" text={row.answer} />
+              {quiz?.task.study && solutionSteps(row.answer).length ? (
+                <PaperSolution text={row.answer} />
+              ) : (
+                <MathParagraphs className="bookText" text={row.answer} />
+              )}
             </details>
           )}
           {nodeId && (
